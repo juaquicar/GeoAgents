@@ -76,6 +76,7 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
   with a type error.
 * `spatial.spatial_join` failed in its default `nearest` mode, `spatial.clip` failed when clipping by bbox
   only, and `spatial.difference` failed when both layers used the same geometry column name.
+* Pressing Enter in the chat did not send the message (a key modifier Alpine does not have).
 * The chat map collapsed to 300 px high after the Tailwind 4 upgrade (MapLibre's stylesheet overrode the
   positioning utilities).
 * Plan normalization replaced correct tool choices with generic ones picked by goal keywords: `count_within`

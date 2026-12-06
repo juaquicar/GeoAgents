@@ -169,7 +169,7 @@
             <span class="ml-auto">zoom <span x-text="chat.mapContext.zoom" class="text-indigo-400 font-mono"></span></span>
           </div>
           <div class="flex gap-2">
-            <textarea x-model="chat.input" @keydown.enter.exact.prevent="sendChat()"
+            <textarea x-model="chat.input" @keydown.enter="if (!$event.shiftKey && !$event.isComposing) { $event.preventDefault(); sendChat(); }"
               rows="2" :placeholder="t('chat.inputPlaceholder')"
               class="flex-1 bg-slate-700 border border-slate-600 rounded-xl px-3 py-2 text-sm resize-none focus:outline-hidden focus:border-indigo-500">
             </textarea>

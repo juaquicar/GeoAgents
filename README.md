@@ -38,9 +38,9 @@ It is aimed at GIS applications, telecom and utility network analysis, digital t
 | --- | --- |
 | ![A question answered in the chat, with the matching features highlighted on the map](docs/img/viewer-chat.jpg) | ![Step-by-step trace of a run](docs/img/viewer-runs.png) |
 
-![Map page: points that intersect the demo zones, highlighted over the agent layers](docs/img/viewer-map.jpg)
+![Map page: a route traced over the demo fibre network, highlighted over the agent layers](docs/img/viewer-map.jpg)
 
-The demo layers (`demo_points`, `demo_lines`, `demo_polygons`) come from `scripts/bootstrap_geoagents_db.py`.
+The demo layers (`demo_points`, `demo_lines`, `demo_polygons`) come from `scripts/bootstrap_geoagents_db.py`, filled with the synthetic network of `scripts/seed_demo_network.py`.
 
 ## Contents
 
