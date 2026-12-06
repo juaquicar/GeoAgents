@@ -95,7 +95,7 @@ class SpatialTopologyCheckTool(BaseTool):
 
         # 1. Conteo total de features en el rango
         count_sql = f"SELECT COUNT(*)::int FROM {table} WHERE {where_sql}"
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(count_sql, params)
             total_features = cur.fetchone()[0]
 
@@ -123,7 +123,7 @@ class SpatialTopologyCheckTool(BaseTool):
             LIMIT %s
         """
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(invalid_sql, params + [limit])
             invalid_rows = _fetchall_dict(cur)
 
@@ -133,7 +133,7 @@ class SpatialTopologyCheckTool(BaseTool):
             WHERE {where_sql}
               AND ({qgeom} IS NULL OR ST_IsEmpty({qgeom}) OR NOT ST_IsValid({qgeom}))
         """
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(count_invalid_sql, params)
             total_invalid = cur.fetchone()[0]
 
@@ -155,7 +155,7 @@ class SpatialTopologyCheckTool(BaseTool):
                 LIMIT %s
             """
             try:
-                with get_gis_connection().cursor() as cur:
+                with get_gis_connection(layer).cursor() as cur:
                     cur.execute(overlap_sql, params + [limit])
                     overlap_rows = _fetchall_dict(cur)
                 total_overlapping_pairs = len(overlap_rows)

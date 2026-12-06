@@ -5,7 +5,7 @@ from .models import Agent, Episode, EpisodePattern, Run, RunMemory, RunStep
 
 @admin.register(Agent)
 class AgentAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "is_active", "created_at")
+    list_display = ("id", "name", "owner", "is_active", "created_at")
     search_fields = ("name",)
 
 

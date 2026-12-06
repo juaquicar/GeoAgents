@@ -162,7 +162,7 @@ class SpatialVoronoiTool(BaseTool):
             LIMIT %s
         """
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(sql, params + [limit])
             rows = _fetchall_dict(cur)
 

@@ -163,7 +163,7 @@ class SpatialCountWithinTool(BaseTool):
         """
         params.append(limit)
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(src, tgt).cursor() as cur:
             cur.execute(sql, params)
             items = _fetchall_dict(cur)
 

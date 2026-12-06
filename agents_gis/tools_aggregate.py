@@ -216,7 +216,7 @@ class SpatialAggregateTool(BaseTool):
             LIMIT %s
         """
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(count_groups_sql, params)
             total_groups = cur.fetchone()[0]
 

@@ -216,7 +216,7 @@ class SpatialIntersectsTool(BaseTool):
         items_params.extend(target_filter_params)
         items_params.extend([limit, offset])
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(source, target).cursor() as cur:
             cur.execute(count_sql, count_params)
             count_total = cur.fetchone()[0]
 

@@ -282,7 +282,7 @@ def _fetch_polygon_boundary_edges(
 
     params = where_params + [max_polygons]
 
-    with get_gis_connection().cursor() as cur:
+    with get_gis_connection(layer).cursor() as cur:
         cur.execute(sql, params)
         return _fetchall_dict(cur)
 
@@ -346,7 +346,7 @@ def _fetch_network_rows(layer: Dict[str, Any], args: Dict[str, Any], include_geo
         WHERE {where_sql}
     """
 
-    with get_gis_connection().cursor() as cur:
+    with get_gis_connection(layer).cursor() as cur:
         cur.execute(sql, where_params)
         return _fetchall_dict(cur)
 

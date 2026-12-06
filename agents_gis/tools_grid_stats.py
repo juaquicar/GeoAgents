@@ -166,7 +166,7 @@ class SpatialGridStatsTool(BaseTool):
             cols, rows,
         ]
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(sql, grid_params + params)
             cells = _fetchall_dict(cur)
 

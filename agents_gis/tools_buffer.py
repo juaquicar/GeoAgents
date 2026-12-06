@@ -138,6 +138,7 @@ class SpatialBufferTool(BaseTool):
         # ── Construir geometría fuente ─────────────────────────────────────
         cte_sql = ""
         cte_params = []
+        src_layer = None
 
         if source_point:
             lon = float(source_point["lon"])
@@ -259,7 +260,7 @@ WITH _src AS (
             LIMIT %s
         """
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(target_layer, src_layer).cursor() as cur:
             cur.execute(count_sql, cte_params + where_params)
             count_total = cur.fetchone()[0]
 

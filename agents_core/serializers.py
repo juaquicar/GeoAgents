@@ -78,14 +78,21 @@ def _normalize_verification_summary(summary, *, ensure_placeholder=False):
     return normalized
 
 
+# Claves de una conexión GIS que puede ver quien solo usa el agente.
+_PUBLIC_CONNECTION_KEYS = ("alias", "schema", "is_default")
+
+
 class AgentSerializer(serializers.ModelSerializer):
     gis_layers_count = serializers.SerializerMethodField()
+    can_manage = serializers.SerializerMethodField()
 
     class Meta:
         model = Agent
         fields = [
             "id",
             "name",
+            "owner",
+            "can_manage",
             "system_prompt",
             "is_active",
             "tool_allowlist",
@@ -97,10 +104,74 @@ class AgentSerializer(serializers.ModelSerializer):
             "gis_catalog_updated_at",
             "gis_layers_count",
         ]
-        read_only_fields = ["id", "created_at", "gis_layers_catalog", "gis_catalog_updated_at", "gis_layers_count"]
+        read_only_fields = [
+            "id", "owner", "can_manage", "created_at",
+            "gis_layers_catalog", "gis_catalog_updated_at", "gis_layers_count",
+        ]
 
     def get_gis_layers_count(self, obj):
         return len(obj.gis_layers_catalog or [])
+
+    def _user(self):
+        request = self.context.get("request")
+        return getattr(request, "user", None)
+
+    def get_can_manage(self, obj):
+        from .access import can_manage_agent
+        return can_manage_agent(self._user(), obj)
+
+    def validate_gis_db_connections(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Debe ser una lista de conexiones.")
+
+        stored = {
+            (c.get("alias") or "default"): c
+            for c in (getattr(self.instance, "gis_db_connections", None) or [])
+            if isinstance(c, dict)
+        }
+        cleaned, seen = [], set()
+        for conn in value:
+            if not isinstance(conn, dict):
+                raise serializers.ValidationError("Cada conexión debe ser un objeto.")
+            conn = {k: v for k, v in conn.items() if k != "has_password"}
+            alias = conn.get("alias") or "default"
+            if alias in seen:
+                raise serializers.ValidationError(f"Alias de conexión duplicado: {alias}")
+            seen.add(alias)
+
+            # La API nunca devuelve la contraseña, así que el cliente la manda
+            # vacía al editar: en ese caso se conserva la guardada, pero solo
+            # si la conexión sigue apuntando al mismo servidor y usuario. Si
+            # cambia el destino hay que volver a escribirla, para que no se
+            # pueda redirigir una credencial guardada a otro host.
+            if not conn.get("password"):
+                previous = stored.get(alias)
+                same_target = previous is not None and all(
+                    str(previous.get(k) or "") == str(conn.get(k) or "")
+                    for k in ("host", "port", "db_name", "user")
+                )
+                if same_target and previous.get("password"):
+                    conn["password"] = previous["password"]
+                else:
+                    conn["password"] = ""
+            cleaned.append(conn)
+        return cleaned
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        can_manage = data.get("can_manage")
+        masked = []
+        for conn in instance.gis_db_connections or []:
+            if not isinstance(conn, dict):
+                continue
+            if can_manage:
+                item = {k: v for k, v in conn.items() if k != "password"}
+                item["has_password"] = bool(conn.get("password"))
+            else:
+                item = {k: conn[k] for k in _PUBLIC_CONNECTION_KEYS if k in conn}
+            masked.append(item)
+        data["gis_db_connections"] = masked
+        return data
 
 
 class RunMemorySerializer(serializers.ModelSerializer):

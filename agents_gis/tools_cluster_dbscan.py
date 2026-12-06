@@ -181,7 +181,7 @@ class SpatialClusterDbscanTool(BaseTool):
         features_params = cluster_params + [limit]
         summary_params = cluster_params
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(features_sql, features_params)
             features = _fetchall_dict(cur)
 

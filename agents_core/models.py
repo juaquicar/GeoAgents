@@ -15,6 +15,14 @@ class Agent(models.Model):
     ]
 
     name = models.CharField(max_length=120, unique=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="agents",
+        help_text="Propietario. Solo él y el staff pueden modificar el agente y sus conexiones. Vacío = agente compartido.",
+    )
     system_prompt = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
     profile = models.CharField(

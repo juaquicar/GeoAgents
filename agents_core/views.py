@@ -1,5 +1,6 @@
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from .models import Agent, Run, RunFeedback, RunStep
@@ -9,6 +10,7 @@ from .serializers import (
     RunStepSerializer,
     RunTraceSerializer,
 )
+from .access import can_manage_agent, visible_agents
 from .runner import execute_run
 
 
@@ -107,13 +109,27 @@ def _run_inspect(agent):
         return str(exc)
 
 
+class AgentAccessPermission(permissions.BasePermission):
+    """Leer: quien puede usar el agente. Escribir: propietario o staff."""
+
+    message = "Solo el propietario del agente o un administrador puede modificarlo."
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return can_manage_agent(request.user, obj)
+
+
 class AgentViewSet(viewsets.ModelViewSet):
     queryset = Agent.objects.all().order_by("-id")
     serializer_class = AgentSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, AgentAccessPermission]
+
+    def get_queryset(self):
+        return visible_agents(self.request.user).order_by("-id")
 
     def perform_create(self, serializer):
-        agent = serializer.save()
+        agent = serializer.save(owner=self.request.user)
         if agent.gis_db_connections:
             _run_inspect(agent)
 
@@ -134,7 +150,7 @@ class AgentViewSet(viewsets.ModelViewSet):
             )
         error = _run_inspect(agent)
         agent.refresh_from_db()
-        data = AgentSerializer(agent).data
+        data = self.get_serializer(agent).data
         if error:
             data["inspect_error"] = error
         return Response(data)
@@ -176,6 +192,9 @@ class RunViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
+        agent = serializer.validated_data.get("agent")
+        if agent is not None and not visible_agents(self.request.user).filter(pk=agent.pk).exists():
+            raise PermissionDenied("No tienes acceso a este agente.")
         serializer.save(user=self.request.user)
 
     @action(detail=True, methods=["post"])
@@ -202,11 +221,11 @@ class RunViewSet(viewsets.ModelViewSet):
         Ejecuta final_sql del run y devuelve un GeoJSON FeatureCollection.
         Requiere que el run tenga final_sql no vacío.
         """
-        import re as _re
+        import logging
         from django.conf import settings as dj_settings
         from agents_gis.context import set_agent_context, _current_agent
-        from agents_gis.service import get_gis_connection
-        from .sql_guard import validate_sql
+        from agents_gis.service import get_gis_schema, readonly_gis_cursor
+        from .sql_guard import allowed_sql_tables, layers_for_sql, validate_sql
 
         run = self.get_object()
 
@@ -216,37 +235,51 @@ class RunViewSet(viewsets.ModelViewSet):
                 status=400,
             )
 
-        limit = getattr(dj_settings, "AGENTS_FINAL_GEOJSON_LIMIT", 100)
+        limit = int(getattr(dj_settings, "AGENTS_FINAL_GEOJSON_LIMIT", 100))
 
         # Sustituir el placeholder :limit por el valor real
-        sql = run.final_sql.replace(":limit", str(int(limit)))
+        sql = run.final_sql.replace(":limit", str(limit))
 
-        # Validar de nuevo contra el catálogo actual del agente (defensa en profundidad)
         catalog = list(run.agent.gis_layers_catalog or [])
-        allowed_tables = [layer.get("table") for layer in catalog if layer.get("table")]
-        try:
-            sql = validate_sql(sql, allowed_tables=allowed_tables or None)
-        except ValueError as exc:
-            return Response({"error": f"SQL no válido: {exc}"}, status=400)
 
-        # Corregir SRID: si la capa tiene SRID ≠ 4326, envolver ST_MakeEnvelope(...,4326)
-        # desnudos en ST_Transform para evitar 0 resultados por incompatibilidad de SRID
-        sql = _fix_envelope_srid(sql, catalog)
-
-        # Asegurarse de que hay LIMIT en la query (protección ante SQL sin LIMIT)
-        if not _re.search(r"\bLIMIT\b", sql, _re.IGNORECASE):
-            sql = f"{sql.rstrip(';')} LIMIT {limit}"
-
-        # Inyectar contexto GIS del agente para usar su conexión
+        # Contexto GIS del agente: conexión y esquema propios
         _ctx_token = set_agent_context(run.agent)
         try:
-            conn = get_gis_connection()
-            with conn.cursor() as cur:
-                cur.execute(sql)
-                cols = [desc[0] for desc in cur.description]
-                rows = cur.fetchall()
-        except Exception as exc:
-            return Response({"error": f"Error ejecutando SQL: {exc}"}, status=500)
+            # Validar de nuevo contra el catálogo ACTUAL del agente: el SQL lo
+            # escribió el LLM y el catálogo puede haber cambiado desde el run.
+            default_schema = get_gis_schema()
+            allowed_tables = allowed_sql_tables(catalog, default_schema)
+            if not allowed_tables:
+                return Response(
+                    {"error": "El agente no tiene catálogo de capas."}, status=400
+                )
+            try:
+                sql = validate_sql(sql, allowed_tables=allowed_tables)
+            except ValueError as exc:
+                return Response({"error": f"SQL no válido: {exc}"}, status=400)
+
+            # Corregir SRID: si la capa tiene SRID ≠ 4326, envolver ST_MakeEnvelope(...,4326)
+            # desnudos en ST_Transform para evitar 0 resultados por incompatibilidad de SRID
+            sql = _fix_envelope_srid(sql, catalog)
+
+            # Límite duro: se envuelve la consulta en vez de confiar en su LIMIT
+            sql = f"SELECT * FROM ({sql}) AS _final_sql LIMIT {limit}"
+
+            try:
+                layers = layers_for_sql(run.final_sql, catalog, default_schema)
+                # Transacción READ ONLY + statement_timeout: segunda barrera
+                with readonly_gis_cursor(*layers) as cur:
+                    cur.execute(sql)
+                    cols = [desc[0] for desc in cur.description]
+                    rows = cur.fetchall()
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Error ejecutando final_sql del run %s", run.pk
+                )
+                return Response(
+                    {"error": "No se pudo ejecutar la consulta del resultado."},
+                    status=500,
+                )
         finally:
             _current_agent.reset(_ctx_token)
 

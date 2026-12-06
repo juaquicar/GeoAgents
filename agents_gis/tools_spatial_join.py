@@ -174,7 +174,7 @@ class SpatialJoinTool(BaseTool):
 
         params.append(limit)
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(src, join).cursor() as cur:
             cur.execute(sql, params)
             items = _fetchall_dict(cur)
 

@@ -1,5 +1,33 @@
+from contextlib import contextmanager
+
 from django.conf import settings
-from django.db import connections, close_old_connections
+from django.db import connections, close_old_connections, transaction
+
+
+# ── Límites de sesión para BDs GIS de agentes ──────────────────────────────
+
+def gis_statement_timeout_ms() -> int:
+    """Timeout por sentencia en las consultas GIS (0 = sin límite)."""
+    return int(getattr(settings, "AGENTS_GIS_STATEMENT_TIMEOUT_MS", 30000) or 0)
+
+
+def _gis_session_options() -> str:
+    """
+    Parámetros de arranque de sesión para las conexiones GIS de agentes:
+    solo lectura y statement_timeout. Las tools GIS únicamente hacen SELECT,
+    así que la sesión entera puede ser read-only.
+
+    Se envían como `options` de libpq. Si la BD está detrás de un pooler que
+    no admite parámetros de arranque (PgBouncer sin ignore_startup_parameters),
+    desactivar con AGENTS_GIS_SESSION_GUARDS=False.
+    """
+    if not getattr(settings, "AGENTS_GIS_SESSION_GUARDS", True):
+        return ""
+    parts = ["-c default_transaction_read_only=on"]
+    timeout_ms = gis_statement_timeout_ms()
+    if timeout_ms > 0:
+        parts.append(f"-c statement_timeout={timeout_ms}")
+    return " ".join(parts)
 
 
 # ── Registro de aliases de agente ──────────────────────────────────────────
@@ -13,6 +41,9 @@ def _make_agent_db_cfg(conn_cfg: dict) -> dict:
     options = {}
     if conn_cfg.get("sslmode"):
         options["sslmode"] = conn_cfg["sslmode"]
+    session_options = _gis_session_options()
+    if session_options:
+        options["options"] = session_options
     return {
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": conn_cfg.get("db_name", ""),
@@ -61,35 +92,74 @@ def get_or_register_agent_alias(agent_pk: int, conn_cfg: dict) -> str:
 
 # ── Conexión GIS (context-aware) ───────────────────────────────────────────
 
-def get_gis_connection(layer_cfg: dict = None):
+def _agent_conn_cfg_for_layer(agent, layer_cfg: dict = None) -> dict:
+    """Config de conexión del agente que corresponde a una capa (o la default)."""
+    conns = agent.gis_db_connections
+    conn_cfg = None
+    if layer_cfg and layer_cfg.get("_db_alias"):
+        db_alias_name = layer_cfg["_db_alias"]
+        conn_cfg = next((c for c in conns if c.get("alias") == db_alias_name), None)
+        if conn_cfg is None:
+            raise ValueError(
+                f"La capa '{layer_cfg.get('name')}' apunta a la conexión "
+                f"'{db_alias_name}', que ya no existe en el agente. "
+                "Vuelve a inspeccionar el catálogo."
+            )
+    if not conn_cfg:
+        conn_cfg = next((c for c in conns if c.get("is_default")), None) or conns[0]
+    return conn_cfg
+
+
+def resolve_gis_alias(*layer_cfgs) -> str:
+    """
+    Alias Django de la BD donde viven las capas indicadas.
+
+    Con varias capas, todas deben estar en la misma conexión: una sentencia SQL
+    no puede cruzar bases de datos, así que se rechaza en vez de consultar la
+    BD equivocada.
+    """
+    from agents_gis.context import get_current_agent
+    agent = get_current_agent()
+    layers = [l for l in layer_cfgs if l]
+
+    if not (agent and agent.gis_db_connections):
+        return getattr(settings, "AGENTS_GIS_DB_ALIAS", "default")
+
+    if not layers:
+        return get_or_register_agent_alias(agent.pk, _agent_conn_cfg_for_layer(agent))
+
+    resolved = {}
+    for layer in layers:
+        conn_cfg = _agent_conn_cfg_for_layer(agent, layer)
+        resolved.setdefault(conn_cfg.get("alias", "default"), conn_cfg)
+
+    if len(resolved) > 1:
+        names = ", ".join(
+            f"{l.get('name')}→{_agent_conn_cfg_for_layer(agent, l).get('alias', 'default')}"
+            for l in layers
+        )
+        raise ValueError(
+            f"Las capas están en conexiones GIS distintas ({names}); "
+            "esta operación necesita que estén en la misma base de datos."
+        )
+
+    return get_or_register_agent_alias(agent.pk, next(iter(resolved.values())))
+
+
+def get_gis_connection(*layer_cfgs):
     """
     Devuelve la conexión de BD para las herramientas GIS.
 
     Orden de resolución:
     1. Si hay un agente en contexto con gis_db_connections:
-       a. Si layer_cfg tiene '_db_alias', usa esa conexión del agente.
+       a. Si las capas tienen '_db_alias', usa esa conexión del agente.
        b. Si no, usa la conexión marcada como is_default (o la primera).
     2. Fallback: alias de settings.AGENTS_GIS_DB_ALIAS.
+
+    Pasa siempre las capas que intervienen en la consulta: sin ellas se usa la
+    conexión por defecto, que es incorrecta para capas de otra conexión.
     """
-    from agents_gis.context import get_current_agent
-    agent = get_current_agent()
-
-    alias = None
-    if agent and agent.gis_db_connections:
-        conns = agent.gis_db_connections
-        # Intentar con la conexión específica del layer
-        if layer_cfg and layer_cfg.get("_db_alias"):
-            db_alias_name = layer_cfg["_db_alias"]
-            conn_cfg = next((c for c in conns if c.get("alias") == db_alias_name), None)
-        else:
-            conn_cfg = None
-        # Fallback a la conexión por defecto del agente
-        if not conn_cfg:
-            conn_cfg = next((c for c in conns if c.get("is_default")), None) or conns[0]
-        alias = get_or_register_agent_alias(agent.pk, conn_cfg)
-
-    if alias is None:
-        alias = getattr(settings, "AGENTS_GIS_DB_ALIAS", "default")
+    alias = resolve_gis_alias(*layer_cfgs)
 
     close_old_connections()
     conn = connections[alias]
@@ -106,18 +176,37 @@ def get_gis_connection(layer_cfg: dict = None):
     return conn
 
 
+@contextmanager
+def readonly_gis_cursor(*layer_cfgs):
+    """
+    Cursor dentro de una transacción READ ONLY con statement_timeout.
+
+    Es la única vía para ejecutar SQL que no hemos construido nosotros
+    (final_sql del LLM): aunque el validador falle, PostgreSQL rechaza
+    cualquier escritura y corta las consultas largas. Funciona también sobre
+    el alias de settings, donde no hay límites de sesión.
+    """
+    conn = get_gis_connection(*layer_cfgs)
+    with transaction.atomic(using=conn.alias):
+        with conn.cursor() as cur:
+            cur.execute("SET TRANSACTION READ ONLY")
+            timeout_ms = gis_statement_timeout_ms()
+            if timeout_ms > 0:
+                cur.execute("SET LOCAL statement_timeout = %s", [timeout_ms])
+            yield cur
+
+
 # ── Schema GIS (context-aware) ─────────────────────────────────────────────
 
-def get_gis_schema() -> str:
-    """Devuelve el esquema PostgreSQL para las capas GIS."""
+def get_gis_schema(layer_cfg: dict = None) -> str:
+    """
+    Devuelve el esquema PostgreSQL para las capas GIS.
+    Con layer_cfg, el de la conexión a la que pertenece esa capa.
+    """
     from agents_gis.context import get_current_agent
     agent = get_current_agent()
     if agent and agent.gis_db_connections:
-        default_conn = (
-            next((c for c in agent.gis_db_connections if c.get("is_default")), None)
-            or agent.gis_db_connections[0]
-        )
-        return default_conn.get("schema", "public")
+        return _agent_conn_cfg_for_layer(agent, layer_cfg).get("schema") or "public"
     return getattr(settings, "AGENTS_GIS_SCHEMA", "public")
 
 
@@ -151,7 +240,7 @@ def _get_layer_cfg(layer_name: str):
 
 def qualified_table(layer_cfg: dict) -> str:
     """Devuelve schema.tabla o solo tabla según la configuración."""
-    schema = layer_cfg.get("schema") or get_gis_schema()
+    schema = layer_cfg.get("schema") or get_gis_schema(layer_cfg)
     table = layer_cfg["table"]
     if schema and schema != "public":
         return f'"{schema}"."{table}"'

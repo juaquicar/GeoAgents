@@ -154,7 +154,7 @@ class SpatialMeasureTool(BaseTool):
             sql = f"SELECT {select_sql} FROM {table} WHERE {where_sql}"
             sql_params = params
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(sql, sql_params)
             if group_by:
                 rows = _fetchall_dict(cur)

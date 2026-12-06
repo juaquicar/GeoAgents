@@ -202,7 +202,7 @@ class SpatialWithinDistanceTool(BaseTool):
         else:
             all_params = params + ref_params + [distance_m, limit]
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(src, ref).cursor() as cur:
             cur.execute(sql, all_params)
             rows = _fetchall_dict(cur)
 
@@ -217,7 +217,7 @@ class SpatialWithinDistanceTool(BaseTool):
                     AND ST_DWithin({src_3857}, {ref_3857}, %s)
               )
         """
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(src, ref).cursor() as cur:
             cur.execute(count_sql, params + ref_params + [distance_m])
             total = cur.fetchone()[0]
 

@@ -69,8 +69,8 @@ class SpatialSummaryTool(BaseTool):
         order_sql = "ORDER BY random()" if random_sample else ""
 
         out_layers = []
-        with get_gis_connection().cursor() as cur:
-            for layer in layers_cfg:
+        for layer in layers_cfg:
+            with get_gis_connection(layer).cursor() as cur:
                 table = qualified_table(layer)
                 geom_col = layer.get("geom_col", "the_geom")
                 qgeom = quote_col(geom_col)

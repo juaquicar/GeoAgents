@@ -156,7 +156,7 @@ class SpatialOverlayTool(BaseTool):
             FROM {subq_a} AS a, {subq_b} AS b
         """
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer_a, layer_b).cursor() as cur:
             cur.execute(sql, params_a + params_b)
             cols = [d[0] for d in cur.description]
             row = cur.fetchone()

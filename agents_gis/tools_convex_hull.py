@@ -110,7 +110,7 @@ class SpatialConvexHullTool(BaseTool):
 
         sql = f"SELECT {', '.join(select_parts)} FROM {table} WHERE {where_sql}"
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(sql, params)
             cols = [d[0] for d in cur.description]
             row = cur.fetchone()

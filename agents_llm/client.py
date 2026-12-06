@@ -14,16 +14,23 @@ def _coerce_float(value: Any, default: float) -> float:
         return default
 
 
+def _api_key() -> str:
+    key = getattr(settings, "OPENAI_API_KEY", "") or ""
+    if not key:
+        raise RuntimeError("OPENAI_API_KEY not configured")
+    return key
+
+
 def get_openai_client() -> OpenAI:
     timeout = _coerce_float(
         getattr(settings, "AGENTS_OPENAI_TIMEOUT_SECONDS", None),
         60.0,
     )
-    return OpenAI(api_key=settings.OPENAI_API_KEY, timeout=timeout)
+    return OpenAI(api_key=_api_key(), timeout=timeout)
 
 
 def get_openai_client_with_timeout(timeout: float) -> OpenAI:
-    return OpenAI(api_key=settings.OPENAI_API_KEY, timeout=timeout)
+    return OpenAI(api_key=_api_key(), timeout=timeout)
 
 
 def chat_completion_json(

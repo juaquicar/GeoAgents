@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" />
   <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
   <style>
     [x-cloak] { display: none !important; }
     .sidebar-btn { @apply flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors; }
@@ -257,9 +258,9 @@
               <button @click="clearChatHighlight()" title="Limpiar resultado" class="text-slate-500 hover:text-red-400 text-xs leading-none">✕</button>
             </div>
           </div>
-          <!-- Aviso zoom < 18 -->
-          <div x-show="chatMapZoomWarning" class="px-3 py-2 text-xs text-amber-400">
-            Acerca el mapa (zoom ≥ 18) para ver las capas
+          <!-- Aviso de zoom mínimo -->
+          <div x-show="chatMapZoomWarning" class="px-3 py-2 text-xs text-amber-400"
+               x-text="`Acerca el mapa (zoom ≥ ${chatMvtMinZoom}) para ver las capas`">
           </div>
           <!-- Layer list -->
           <div class="py-1" x-show="!chatMapZoomWarning">
@@ -267,10 +268,6 @@
               <div class="flex items-center gap-2 px-3 py-1.5">
                 <div class="w-3 h-3 rounded-sm shrink-0" :style="`background:${lyr.color}`"></div>
                 <span class="text-xs text-slate-300 flex-1 truncate" x-text="lyr.name"></span>
-                <span class="text-xs text-slate-500 shrink-0">
-                  <span x-show="lyr.loading" class="text-indigo-400">…</span>
-                  <span x-show="!lyr.loading" x-text="lyr.count"></span>
-                </span>
               </div>
             </template>
           </div>
@@ -400,7 +397,7 @@
                     <span class="text-xs text-slate-400 bg-slate-700 px-2 py-0.5 rounded-full" x-text="agent.profile || 'default'"></span>
                   </div>
                 </div>
-                <div class="flex gap-1 shrink-0">
+                <div class="flex gap-1 shrink-0" x-show="agent.can_manage !== false">
                   <button @click="openAgentForm(agent)" class="text-slate-400 hover:text-indigo-400 p-1.5 rounded-lg hover:bg-slate-700">✏️</button>
                   <button @click="deleteAgent(agent)" class="text-slate-400 hover:text-red-400 p-1.5 rounded-lg hover:bg-slate-700">🗑️</button>
                 </div>
@@ -566,7 +563,8 @@
                       </div>
                       <div>
                         <label class="block text-xs text-slate-500 mb-0.5">Contraseña</label>
-                        <input x-model="conn.password" type="password"
+                        <input x-model="conn.password" type="password" autocomplete="new-password"
+                          :placeholder="conn.has_password ? '•••••• (guardada; escribe para cambiarla)' : ''"
                           class="w-full bg-slate-700 border border-slate-600 rounded px-2 py-1 text-xs focus:outline-none focus:border-emerald-500" />
                       </div>
                       <div>
@@ -755,7 +753,7 @@
 
         <span class="text-xs text-slate-400" x-text="`${mapFeatures.length} features`"></span>
         <span class="text-xs font-mono px-2 py-0.5 rounded"
-              :class="mapZoom >= 18 ? 'bg-green-900 text-green-300' : 'bg-slate-700 text-slate-400'"
+              :class="mapZoom >= mapMvtMinZoom ? 'bg-green-900 text-green-300' : 'bg-slate-700 text-slate-400'"
               x-text="`z${mapZoom.toFixed(1)}`"></span>
 
         <div class="ml-auto flex gap-2">
@@ -788,7 +786,7 @@
               class="flex items-center gap-1.5 w-full bg-slate-800 bg-opacity-95 border border-slate-600 rounded-lg px-3 py-1.5 text-xs shadow-lg hover:bg-slate-700 transition-colors">
               <span>🗂</span>
               <span class="font-medium">Capas BD</span>
-              <span x-show="mapDbLayers.some(l => l.loading)" class="text-slate-400 animate-pulse">⟳</span>
+              <span x-show="mapDbLoading" class="text-slate-400 animate-pulse">⟳</span>
               <span class="ml-auto text-slate-400" x-text="mapLayerPanelOpen ? '▴' : '▾'"></span>
             </button>
             <div x-show="mapLayerPanelOpen" x-cloak
@@ -805,23 +803,18 @@
                 class="px-3 py-2 text-xs text-amber-400 flex items-center gap-1.5">
                 <span>⚠</span><span>El agente no tiene catálogo. Usa "Inspeccionar" en la configuración.</span>
               </div>
-              <div x-show="mapZoom < 18 && mapDbLayers.length > 0"
+              <div x-show="mapZoom < mapMvtMinZoom && mapDbLayers.length > 0"
                 class="px-3 py-2 text-xs text-amber-400 border-b border-slate-700 flex items-center gap-1.5">
                 <span>⚠</span>
-                <span>Zoom in hasta ≥ 18 para ver capas</span>
+                <span x-text="`Acerca el mapa (zoom ≥ ${mapMvtMinZoom}) para ver las capas`"></span>
               </div>
-              <div x-show="mapZoom >= 18 && mapDbLayers.length > 0" class="divide-y divide-slate-700">
+              <div x-show="mapDbLayers.length > 0" class="divide-y divide-slate-700">
                 <template x-for="layer in mapDbLayers" :key="layer.name">
                   <label class="flex items-center gap-2 px-3 py-1.5 hover:bg-slate-700 cursor-pointer transition-colors">
                     <span class="w-3 h-3 rounded-sm flex-shrink-0 border border-black border-opacity-20"
                           :style="`background:${layer.color}`"></span>
                     <span class="text-xs flex-1 truncate" x-text="layer.name"
                           :class="layer.visible ? 'text-slate-200' : 'text-slate-500'"></span>
-                    <span class="text-xs text-slate-500 flex-shrink-0">
-                      <span x-show="layer.loading" class="animate-pulse">…</span>
-                      <span x-show="!layer.loading && layer.count !== null"
-                            x-text="layer.total > layer.count ? `${layer.count}/${layer.total}` : layer.count"></span>
-                    </span>
                     <input type="checkbox" :checked="layer.visible"
                            @change="toggleMapDbLayerVisibility(layer.name)"
                            class="w-3.5 h-3.5 rounded cursor-pointer accent-indigo-500 flex-shrink-0">
@@ -1026,18 +1019,17 @@ function app() {
     // Capas BD en pestaña Mapa
     mapAgentId: '',
     mapDbLayers: [],
+    mapDbLoading: false,
+    mapMvtMinZoom: 13,
     mapLayerPanelOpen: true,
-    _mapDbColorIdx: 0,
-    _mapDbColorMap: {},
-    _mapDbFetchTimer: null,
 
     // Chat map
     chatMapInstance: null, chatMapFeatures: [],
     chatMapLegend: [],
     chatMapFetching: false,
     chatMapZoomWarning: false,
-    chatLayerColorMap: {},
-    _chatLayerColorIdx: 0,
+    chatMvtMinZoom: 13,
+    _chatMvtAgentId: null,
     chatMap3D: false,
 
     toast: { show: false, message: '', type: 'info', _timer: null },
@@ -1054,7 +1046,7 @@ function app() {
         if (v === 'layers') this.loadLayers();
       });
       this.$watch('chat.agentId', () => {
-        if (this.chatMapInstance?.isStyleLoaded()) this.loadChatBaseLayers();
+        if (this._mapReady(this.chatMapInstance)) this.loadChatBaseLayers();
       });
       if (this.token) { await this.$nextTick(); this.initChatMap(); }
     },
@@ -1100,16 +1092,31 @@ function app() {
 
     // ── MAP HELPERS ──────────────────────────────────────
 
+    // El mapa admite addSource/addLayer desde su evento 'load'. No se usa
+    // isStyleLoaded(): es false mientras se descargan teselas, que con capas
+    // vectoriales es casi siempre.
+    _mapReady(mapInst) { return !!mapInst && !!mapInst._gaLoaded; },
+
+    // Capas sobre las que se identifica: geometrías reales, no halos ni basemap
+    _interactiveLayerIds(mapInst) {
+      return (mapInst.getStyle()?.layers || [])
+        .filter(l => l.id !== 'basemap-layer' && ['fill','line','circle'].includes(l.type) &&
+                     !l.id.endsWith('-glow') && !l.id.endsWith('-halo'))
+        .map(l => l.id);
+    },
+
+    // Features bajo el cursor con una tolerancia de ±6 px (como en aGIS)
+    _featuresAt(mapInst, point) {
+      const layers = this._interactiveLayerIds(mapInst);
+      if (!layers.length) return [];
+      const box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
+      return mapInst.queryRenderedFeatures(box, { layers });
+    },
+
     // Register delegated click + cursor handlers on a map instance (called once per map)
     _registerMapHandlers(mapInst) {
       mapInst.on('click', (e) => {
-        const style = mapInst.getStyle();
-        if (!style) return;
-        const interactiveLayers = style.layers.map(l => l.id)
-          .filter(id => id !== 'basemap-layer' &&
-                        (id.endsWith('-fill') || id.endsWith('-line') || id.endsWith('-circle')));
-        if (!interactiveLayers.length) return;
-        const features = mapInst.queryRenderedFeatures(e.point, { layers: interactiveLayers });
+        const features = this._featuresAt(mapInst, e.point);
         if (!features.length) return;
 
         const f = features[0];
@@ -1121,51 +1128,78 @@ function app() {
           const ft = props._feature_type || 'result';
           label = { result:'Resultado', source:'Origen', neighbor:'Vecino', connection:'Conexión' }[ft] || ft;
           color = this._getHighlightColor(ft);
-        } else if (sourceId.startsWith('chat-base-')) {
-          label = sourceId.replace('chat-base-', '');
-          color = this.chatLayerColorMap[label] || '#6366f1';
-        } else if (sourceId.startsWith('mapdb-')) {
-          label = sourceId.replace('mapdb-', '');
-          color = this._mapDbColorMap[label] || '#6366f1';
+        } else if (sourceId.startsWith('ui-mvt-src-')) {
+          label = sourceId.slice('ui-mvt-src-'.length);
+          const legend = mapInst === this.chatMapInstance ? this.chatMapLegend : this.mapDbLayers;
+          color = legend.find(l => l.name === label)?.color || '#6366f1';
         } else if (sourceId === 'chat-manual' || sourceId === 'map-manual') {
           label = 'Feature';
-          color = '#6366f1';
         }
 
+        // Los atributos vienen de la BD del cliente: siempre escapados.
         const html = Object.entries(props)
           .filter(([k]) => !k.startsWith('_') && !k.endsWith('_geojson'))
           .slice(0, 15)
-          .map(([k,v]) => `<b>${k}:</b> ${v ?? ''}`)
+          .map(([k,v]) => `<b>${this.escapeHtml(String(k))}:</b> ${this.escapeHtml(String(v ?? ''))}`)
           .join('<br>');
 
         if (html) {
           new maplibregl.Popup({ maxWidth: '280px' })
             .setLngLat(e.lngLat)
             .setHTML(`<div style="font-size:11px;max-height:200px;overflow:auto">` +
-              `<b style="color:${color}">${label}</b><br>${html}</div>`)
+              `<b style="color:${color}">${this.escapeHtml(label)}</b><br>${html}</div>`)
             .addTo(mapInst);
         }
       });
 
       mapInst.on('mousemove', (e) => {
-        const style = mapInst.getStyle();
-        if (!style) return;
-        const interactiveLayers = style.layers.map(l => l.id)
-          .filter(id => id !== 'basemap-layer' &&
-                        (id.endsWith('-fill') || id.endsWith('-line') || id.endsWith('-circle')));
-        if (!interactiveLayers.length) { mapInst.getCanvas().style.cursor = ''; return; }
-        const features = mapInst.queryRenderedFeatures(e.point, { layers: interactiveLayers });
-        mapInst.getCanvas().style.cursor = features.length ? 'pointer' : '';
+        mapInst.getCanvas().style.cursor = this._featuresAt(mapInst, e.point).length ? 'pointer' : '';
       });
     },
 
     _getHighlightColor(featureType) {
-      return { result:'#facc15', source:'#22c55e', neighbor:'#f97316', connection:'#e2e8f0' }[featureType] || '#facc15';
+      return { result:'#f7ff00', source:'#22c55e', neighbor:'#f97316', connection:'#e2e8f0' }[featureType] || '#f7ff00';
+    },
+
+    // ── CAPAS VECTORIALES (MVT) ──────────────────────────
+    // El servidor decide qué se pinta y cómo: el "bridge" trae, por capa, la
+    // plantilla de teselas y las capas de estilo MapLibre ya construidas.
+    // Aquí solo se añaden al mapa.
+
+    // Cabecera de autenticación para las teselas de nuestra API
+    _mvtTransformRequest() {
+      return (url) => url.startsWith(window.location.origin + '/api/')
+        ? { url, headers: { 'Authorization': `Token ${this.token}` } }
+        : { url };
+    },
+
+    async _fetchMvtBridge(agentId) {
+      const r = await this.api('GET', `/api/gis/mvt/bridge/?agent_id=${agentId || 0}`);
+      return r.ok ? r.data : null;
+    },
+
+    _applyMvtBridge(mapInst, bridge) {
+      this._clearMapLayersWithPrefix(mapInst, 'ui-mvt-');
+      if (!bridge) return;
+      // Debajo de resultados y GeoJSON manual, que deben quedar siempre encima
+      const beforeId = (mapInst.getStyle()?.layers || [])
+        .find(l => l.id !== 'basemap-layer' && !l.id.startsWith('ui-mvt-'))?.id;
+      for (const lyr of (bridge.layers || [])) {
+        const sourceId = `ui-mvt-src-${lyr.name}`;
+        mapInst.addSource(sourceId, {
+          type: 'vector',
+          tiles: [window.location.origin + lyr.tile_url_template],
+          minzoom: bridge.min_zoom, maxzoom: bridge.max_zoom,
+        });
+        for (const def of (lyr.style_layers || [])) {
+          mapInst.addLayer({ ...def, source: sourceId }, beforeId);
+        }
+      }
     },
 
     // Remove all MapLibre layers and sources whose IDs start with prefix
     _clearMapLayersWithPrefix(mapInst, prefix) {
-      if (!mapInst?.isStyleLoaded()) return;
+      if (!this._mapReady(mapInst)) return;
       const style = mapInst.getStyle();
       const layerIds = (style.layers || []).map(l => l.id).filter(id => id.startsWith(prefix));
       layerIds.forEach(id => { try { mapInst.removeLayer(id); } catch {} });
@@ -1226,7 +1260,7 @@ function app() {
     // Run fn when map style is ready (handles async load)
     _runWhenMapReady(mapInst, fn) {
       if (!mapInst) return;
-      if (mapInst.isStyleLoaded()) { fn(); return; }
+      if (this._mapReady(mapInst)) { fn(); return; }
       mapInst.once('load', fn);
     },
 
@@ -1238,6 +1272,7 @@ function app() {
 
       this.chatMapInstance = new maplibregl.Map({
         container: 'chat-map',
+        transformRequest: this._mvtTransformRequest(),
         style: { version: 8, sources: {}, layers: [] },
         center: [-3.703, 40.416],
         zoom: 16,
@@ -1246,11 +1281,11 @@ function app() {
       });
 
       this.chatMapInstance.on('load', () => {
+        this.chatMapInstance._gaLoaded = true;
         this.chatMapInstance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
         this.chatMapInstance.addControl(new BasemapSwitcherControl(), 'top-right');
         this._registerMapHandlers(this.chatMapInstance);
 
-        let _baseDebounce = null;
         const updateCtx = () => {
           const b = this.chatMapInstance.getBounds();
           this.chat.mapContext = {
@@ -1258,13 +1293,13 @@ function app() {
             bbox: { west: +b.getWest().toFixed(6), south: +b.getSouth().toFixed(6),
                     east: +b.getEast().toFixed(6), north: +b.getNorth().toFixed(6) },
           };
-          clearTimeout(_baseDebounce);
-          _baseDebounce = setTimeout(() => { this.loadChatBaseLayers(); }, 700);
+          // Las teselas se piden solas al mover el mapa; solo se actualiza el aviso de zoom
+          this._updateChatZoomWarning();
         };
         this.chatMapInstance.on('moveend', updateCtx);
         this.chatMapInstance.on('zoomend', updateCtx);
         updateCtx();
-        if (this.chat.agentId) this.loadChatBaseLayers();
+        this.loadChatBaseLayers();
       });
     },
 
@@ -1273,57 +1308,37 @@ function app() {
       this._clearMapLayersWithPrefix(this.chatMapInstance, 'chat-highlight');
     },
 
-    // Carga todas las capas del catálogo del agente (solo zoom >= 18)
-    async loadChatBaseLayers() {
-      const agentId = this.chat.agentId;
-      if (!this.chatMapInstance?.isStyleLoaded()) return;
-
-      const zoom = this.chat.mapContext.zoom;
-      const bbox = this.chat.mapContext.bbox;
-
-      if (!agentId || zoom < 18) {
-        this._clearMapLayersWithPrefix(this.chatMapInstance, 'chat-base-');
-        this.chatMapFeatures = [];
-        this.chatMapLegend = [];
-        this.chatLayerColorMap = {};
-        this._chatLayerColorIdx = 0;
-        this.chatMapZoomWarning = !!agentId && zoom < 18;
-        return;
-      }
-      this.chatMapZoomWarning = false;
-
-      const agent = this.agents.find(a => a.id === parseInt(agentId));
-      const catalog = agent?.gis_layers_catalog || [];
-      if (catalog.length === 0) return;
-
-      this._clearMapLayersWithPrefix(this.chatMapInstance, 'chat-base-');
-      this.chatMapFeatures = [];
-      this.chatMapLegend = [];
-      this.chatLayerColorMap = {};
-      this._chatLayerColorIdx = 0;
-
-      const layers = catalog.slice(0, 10);
-      this.chatMapFetching = true;
-      for (const lyr of layers) {
-        const name = lyr.name || lyr.table;
-        if (!name) continue;
-        this.chatMapLegend.push({ name, color: this.getLayerColor(name), count: 0, loading: true });
-      }
-
-      await Promise.all(layers.map(lyr => {
-        const name = lyr.name || lyr.table;
-        return name ? this.fetchLayerGeomForChat(name, bbox, agentId) : Promise.resolve();
-      }));
-      this.chatMapFetching = false;
+    _updateChatZoomWarning() {
+      const mapInst = this.chatMapInstance;
+      this.chatMapZoomWarning = !!mapInst && this.chatMapLegend.length > 0 &&
+        mapInst.getZoom() < this.chatMvtMinZoom;
     },
 
-    getLayerColor(name) {
-      const PALETTE = ['#6366f1','#10b981','#f59e0b','#ef4444','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#f97316','#84cc16'];
-      if (!this.chatLayerColorMap[name]) {
-        this.chatLayerColorMap[name] = PALETTE[this._chatLayerColorIdx % PALETTE.length];
-        this._chatLayerColorIdx++;
-      }
-      return this.chatLayerColorMap[name];
+    // Añade al mapa del chat las capas del catálogo del agente como teselas
+    // vectoriales. Se hace una vez por agente, no en cada movimiento del mapa.
+    async loadChatBaseLayers() {
+      const mapInst = this.chatMapInstance;
+      if (!this._mapReady(mapInst)) return;
+
+      const agentId = this.chat.agentId ? parseInt(this.chat.agentId) : null;
+      if (agentId === this._chatMvtAgentId) { this._updateChatZoomWarning(); return; }
+      this._chatMvtAgentId = agentId;
+
+      this._clearMapLayersWithPrefix(mapInst, 'ui-mvt-');
+      this.chatMapLegend = [];
+      this.chatMapZoomWarning = false;
+      if (!agentId) return;
+
+      this.chatMapFetching = true;
+      const bridge = await this._fetchMvtBridge(agentId);
+      if (this._chatMvtAgentId !== agentId) return;   // cambió de agente mientras tanto
+      this.chatMapFetching = false;
+      if (!bridge) { this._chatMvtAgentId = null; return; }
+
+      this._applyMvtBridge(mapInst, bridge);
+      this.chatMvtMinZoom = bridge.min_zoom;
+      this.chatMapLegend = (bridge.layers || []).map(l => ({ name: l.name, color: l.color }));
+      this._updateChatZoomWarning();
     },
 
     // ── CHAT ─────────────────────────────────────────────
@@ -1407,85 +1422,9 @@ function app() {
       }
     },
 
-    // ── AUTO-FETCH LAYER GEOMETRIES ──────────────────────
-    async autoFetchLayerGeoms(steps, bbox, agentId) {
-      const layerCounts = new Map();
-      for (const step of steps) {
-        const args  = step.input_json?.args  || {};
-        const data  = step.output_json?.data || step.output_json || {};
-        const ln = args.layer || data.layer;
-        if (ln) layerCounts.set(ln, Math.max(layerCounts.get(ln)||0, data.count_total||0));
-        for (const l of (data.layers || [])) {
-          if (l.name && l.count > 0) layerCounts.set(l.name, Math.max(layerCounts.get(l.name)||0, l.count));
-        }
-        if (args.source_layer) layerCounts.set(args.source_layer, Math.max(layerCounts.get(args.source_layer)||0, 1));
-        if (args.target_layer) layerCounts.set(args.target_layer, Math.max(layerCounts.get(args.target_layer)||0, 1));
-      }
-      if (layerCounts.size === 0) return;
-
-      const topLayers = [...layerCounts.entries()]
-        .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => ({ name, count }));
-
-      this.chatMapFetching = true;
-      for (const { name, count } of topLayers) {
-        const color = this.getLayerColor(name);
-        const existing = this.chatMapLegend.find(l => l.name === name);
-        if (!existing) this.chatMapLegend.push({ name, color, count, loading: true });
-      }
-
-      await Promise.all(topLayers.map(({ name }) => this.fetchLayerGeomForChat(name, bbox, agentId)));
-      this.chatMapFetching = false;
-    },
-
-    async fetchLayerGeomForChat(layerName, bbox, agentId) {
-      const color = this.getLayerColor(layerName);
-      try {
-        const create = await this.api('POST', '/api/runs/', {
-          agent: parseInt(agentId),
-          input_json: {
-            goal: `_geom:${layerName}`,
-            tool_call: {
-              name: 'spatial.query_layer',
-              args: { layer: layerName, bbox, include_geom: true, simplify_meters: 5, limit: 50 },
-            },
-          },
-        });
-        if (!create.ok) return;
-
-        const exec = await this.api('POST', `/api/runs/${create.data.id}/execute/`);
-        if (!exec.ok) return;
-
-        const items = exec.data.output_json?.data?.items || [];
-        const features = items.flatMap(item => {
-          if (!item.geom_geojson) return [];
-          try { return [{ type:'Feature', geometry: JSON.parse(item.geom_geojson), properties: {...item, _layer: layerName} }]; }
-          catch { return []; }
-        });
-
-        const entry = this.chatMapLegend.find(l => l.name === layerName);
-        if (entry) { entry.loading = false; entry.count = items.length; }
-
-        if (features.length > 0 && this.chatMapInstance?.isStyleLoaded()) {
-          const sourceId = `chat-base-${layerName}`;
-          this._addGeoJsonLayers(
-            this.chatMapInstance, sourceId,
-            { type: 'FeatureCollection', features },
-            { 'fill-color': color, 'fill-opacity': 0.25 },
-            { 'line-color': color, 'line-width': 1.5 },
-            { 'circle-color': color, 'circle-radius': 5, 'circle-opacity': 0.8,
-              'circle-stroke-color': '#1e293b', 'circle-stroke-width': 1 }
-          );
-          this.chatMapFeatures.push(...features);
-        }
-      } catch {
-        const entry = this.chatMapLegend.find(l => l.name === layerName);
-        if (entry) { entry.loading = false; entry.count = 0; }
-      }
-    },
-
     addFeaturesToMapTarget(features, target) {
       const mapInst = target === 'chat' ? this.chatMapInstance : this.mapInstance;
-      if (!mapInst?.isStyleLoaded()) return;
+      if (!this._mapReady(mapInst)) return;
 
       const sourceId = target === 'chat' ? 'chat-manual' : 'map-manual';
       const featArr = target === 'chat' ? this.chatMapFeatures : this.mapFeatures;
@@ -1551,7 +1490,7 @@ function app() {
     // Render features con estilos data-driven por _feature_type
     addFinalGeoJsonToMap(features, target) {
       const mapInst = target === 'chat' ? this.chatMapInstance : this.mapInstance;
-      if (!mapInst?.isStyleLoaded()) return;
+      if (!this._mapReady(mapInst)) return;
 
       const sourceId = target === 'chat' ? 'chat-highlight' : 'map-highlight';
       const featArr  = target === 'chat' ? this.chatMapFeatures : this.mapFeatures;
@@ -1559,24 +1498,37 @@ function app() {
       // Eliminar highlight anterior sin tocar las capas de fondo
       this._clearMapLayersWithPrefix(mapInst, sourceId);
 
+      // Resaltado al estilo aGIS: cada geometría con su halo debajo.
+      // 7 capas: relleno, contorno (halo + trazo), línea (halo + trazo), punto (halo + marca).
       const fc = { type: 'FeatureCollection', features };
-      const ftColor = ['match', ['get', '_feature_type'],
-        'result', '#facc15', 'source', '#22c55e', 'neighbor', '#f97316', 'connection', '#e2e8f0', '#facc15'];
-      const ftOpacity = ['match', ['get', '_feature_type'],
-        'result', 0.55, 'source', 0.8, 'neighbor', 0.8, 'connection', 0, 0.55];
-      const ftWidth = ['match', ['get', '_feature_type'],
-        'result', 5, 'source', 3, 'neighbor', 3, 'connection', 2, 3];
-      const ftRadius = ['match', ['get', '_feature_type'],
-        'result', 8, 'source', 8, 'neighbor', 8, 'connection', 0, 8];
+      const byType = (result, source, neighbor, connection, fallback) => ['match', ['get', '_feature_type'],
+        'result', result, 'source', source, 'neighbor', neighbor, 'connection', connection, fallback];
+      const ftColor = byType('#f7ff00', '#22c55e', '#f97316', '#e2e8f0', '#f7ff00');
+      const isPolygon = ['match', ['geometry-type'], ['Polygon','MultiPolygon'], true, false];
+      const isLine    = ['match', ['geometry-type'], ['LineString','MultiLineString'], true, false];
+      const isPoint   = ['match', ['geometry-type'], ['Point','MultiPoint'], true, false];
+      const round = { 'line-join': 'round', 'line-cap': 'round' };
 
-      this._addGeoJsonLayers(
-        mapInst, sourceId, fc,
-        { 'fill-color': ftColor, 'fill-opacity': ftOpacity },
-        { 'line-color': ftColor, 'line-width': ftWidth },
-        { 'circle-color': ftColor, 'circle-radius': ftRadius,
-          'circle-opacity': ftOpacity,
-          'circle-stroke-color': '#1e293b', 'circle-stroke-width': 2 }
-      );
+      mapInst.addSource(sourceId, { type: 'geojson', data: fc });
+      const add = (suffix, type, filter, paint, layout) =>
+        mapInst.addLayer({ id: `${sourceId}-${suffix}`, type, source: sourceId, filter, paint, layout: layout || {} });
+
+      add('fill', 'fill', isPolygon,
+        { 'fill-color': ftColor, 'fill-opacity': byType(0.36, 0.3, 0.3, 0, 0.36) });
+      add('outline-glow', 'line', isPolygon,
+        { 'line-color': ftColor, 'line-width': 12, 'line-blur': 6, 'line-opacity': 0.58 }, round);
+      add('outline', 'line', isPolygon,
+        { 'line-color': ftColor, 'line-width': 3 }, round);
+      add('line-glow', 'line', isLine,
+        { 'line-color': ftColor, 'line-width': byType(16, 12, 12, 0, 16), 'line-blur': 6,
+          'line-opacity': byType(0.58, 0.45, 0.45, 0, 0.58) }, round);
+      add('line', 'line', isLine,
+        { 'line-color': ftColor, 'line-width': byType(6, 4, 4, 2, 6) }, round);
+      add('halo', 'circle', isPoint,
+        { 'circle-color': ftColor, 'circle-radius': 16, 'circle-blur': 0.6, 'circle-opacity': 0.5 });
+      add('circle', 'circle', isPoint,
+        { 'circle-color': ftColor, 'circle-radius': 7,
+          'circle-stroke-color': '#1e293b', 'circle-stroke-width': 2 });
 
       featArr.push(...features);
       this._fitToFeatures(mapInst, features, 40, 19);
@@ -1719,6 +1671,7 @@ function app() {
 
       this.mapInstance = new maplibregl.Map({
         container: 'map',
+        transformRequest: this._mvtTransformRequest(),
         style: { version: 8, sources: {}, layers: [] },
         center: [-3.703, 40.416],
         zoom: 13,
@@ -1727,6 +1680,7 @@ function app() {
       });
 
       this.mapInstance.on('load', () => {
+        this.mapInstance._gaLoaded = true;
         this.mapInstance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
         this.mapInstance.addControl(new BasemapSwitcherControl(), 'top-right');
         this._registerMapHandlers(this.mapInstance);
@@ -1739,112 +1693,48 @@ function app() {
             west: +b.getWest().toFixed(6), south: +b.getSouth().toFixed(6),
             east: +b.getEast().toFixed(6), north: +b.getNorth().toFixed(6),
           };
-          this.scheduleMapDbRefresh();
         };
         this.mapInstance.on('moveend', updateMapCtx);
         this.mapInstance.on('zoomend', updateMapCtx);
       });
     },
 
-    onMapAgentChange() {
-      if (this.mapInstance?.isStyleLoaded()) {
-        this._clearMapLayersWithPrefix(this.mapInstance, 'mapdb-');
-      }
-      this._mapDbColorIdx = 0;
-      this._mapDbColorMap = {};
+    // Carga las capas del agente (o del catálogo global) como teselas vectoriales
+    async onMapAgentChange() {
+      const mapInst = this.mapInstance;
+      this.mapDbLayers = [];
+      if (!this._mapReady(mapInst)) return;
 
-      let catalog = [];
-      if (this.mapAgentId) {
-        const agent = this.agents.find(a => a.id == this.mapAgentId);
-        catalog = agent ? (agent.gis_layers_catalog || []) : [];
-      } else if (this.hasGlobalGis) {
-        catalog = this.layersList;
-      }
+      const reqId = (this._mapMvtReq = (this._mapMvtReq || 0) + 1);
+      this._clearMapLayersWithPrefix(mapInst, 'ui-mvt-');
 
-      this.mapDbLayers = catalog.map(l => ({
-        name: l.name, color: this.getMapDbColor(l.name),
-        visible: true, count: null, total: null, loading: false,
+      const agentId = this.mapAgentId ? parseInt(this.mapAgentId) : 0;
+      if (!agentId && !this.hasGlobalGis) return;
+
+      this.mapDbLoading = true;
+      const bridge = await this._fetchMvtBridge(agentId);
+      if (reqId !== this._mapMvtReq) return;   // cambió de agente mientras tanto
+      this.mapDbLoading = false;
+      if (!bridge) return;
+
+      this._applyMvtBridge(mapInst, bridge);
+      this.mapMvtMinZoom = bridge.min_zoom;
+      this.mapDbLayers = (bridge.layers || []).map(l => ({
+        name: l.name, color: l.color, visible: true,
+        styleIds: (l.style_layers || []).map(d => d.id),
       }));
-
-      if (this.mapZoom >= 18 && this.mapInstance?.isStyleLoaded()) this.scheduleMapDbRefresh();
-    },
-
-    getMapDbColor(name) {
-      const PALETTE = ['#6366f1','#10b981','#f59e0b','#ef4444','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#f97316','#84cc16'];
-      if (!this._mapDbColorMap[name]) {
-        this._mapDbColorMap[name] = PALETTE[this._mapDbColorIdx % PALETTE.length];
-        this._mapDbColorIdx++;
-      }
-      return this._mapDbColorMap[name];
-    },
-
-    scheduleMapDbRefresh() {
-      clearTimeout(this._mapDbFetchTimer);
-      if (this.mapZoom < 18) {
-        // Ocultar capas BD pero conservar sources
-        if (this.mapInstance?.isStyleLoaded()) {
-          const style = this.mapInstance.getStyle();
-          (style.layers || []).filter(l => l.id.startsWith('mapdb-')).forEach(l => {
-            try { this.mapInstance.setLayoutProperty(l.id, 'visibility', 'none'); } catch {}
-          });
-        }
-        return;
-      }
-      this._mapDbFetchTimer = setTimeout(() => this.refreshMapDbLayers(), 400);
-    },
-
-    async refreshMapDbLayers() {
-      if (this.mapZoom < 18 || !this.mapInstance?.isStyleLoaded()) return;
-      await Promise.all(
-        this.mapDbLayers.filter(l => l.visible).map(l => this.fetchMapDbLayerFeatures(l.name))
-      );
-    },
-
-    async fetchMapDbLayerFeatures(layerName) {
-      const entry = this.mapDbLayers.find(l => l.name === layerName);
-      if (!entry) return;
-      entry.loading = true;
-      const b = this.mapBbox;
-      const agentParam = this.mapAgentId ? `&agent_id=${this.mapAgentId}` : '';
-      const url = `/api/gis/features/?layer=${encodeURIComponent(layerName)}&west=${b.west}&south=${b.south}&east=${b.east}&north=${b.north}${agentParam}`;
-      try {
-        const r = await this.api('GET', url);
-        entry.loading = false;
-        if (!r.ok) return;
-        entry.count = r.data.count;
-        entry.total = r.data.total;
-        if (!this.mapInstance?.isStyleLoaded()) return;
-
-        const sourceId = `mapdb-${layerName}`;
-        const color = entry.color;
-        const fc = { type: 'FeatureCollection', features: r.data.features || [] };
-        const vis = entry.visible ? 'visible' : 'none';
-
-        this._addGeoJsonLayers(
-          this.mapInstance, sourceId, fc,
-          { 'fill-color': color, 'fill-opacity': 0.25 },
-          { 'line-color': color, 'line-width': 1.5 },
-          { 'circle-color': color, 'circle-radius': 5, 'circle-opacity': 0.8,
-            'circle-stroke-color': color, 'circle-stroke-width': 1 },
-          { visibility: vis }
-        );
-      } catch {
-        entry.loading = false;
-      }
     },
 
     toggleMapDbLayerVisibility(layerName) {
       const entry = this.mapDbLayers.find(l => l.name === layerName);
-      if (!entry || !this.mapInstance?.isStyleLoaded()) return;
+      if (!entry || !this._mapReady(this.mapInstance)) return;
       entry.visible = !entry.visible;
-      const sourceId = `mapdb-${layerName}`;
       const vis = entry.visible ? 'visible' : 'none';
-      [`${sourceId}-fill`, `${sourceId}-line`, `${sourceId}-circle`].forEach(id => {
+      entry.styleIds.forEach(id => {
         if (this.mapInstance.getLayer(id)) {
           try { this.mapInstance.setLayoutProperty(id, 'visibility', vis); } catch {}
         }
       });
-      if (entry.visible && this.mapZoom >= 18) this.fetchMapDbLayerFeatures(layerName);
     },
 
     addGeoJsonToMap() {
@@ -1867,7 +1757,7 @@ function app() {
 
     clearMapFeatures() {
       this.mapFeatures = [];
-      if (!this.mapInstance?.isStyleLoaded()) return;
+      if (!this._mapReady(this.mapInstance)) return;
       this._clearMapLayersWithPrefix(this.mapInstance, 'map-manual');
       this._clearMapLayersWithPrefix(this.mapInstance, 'map-highlight');
     },
@@ -1898,7 +1788,12 @@ function app() {
                polygon:'bg-amber-900 text-amber-300',multipolygon:'bg-orange-900 text-orange-300',
                multilinestring:'bg-teal-900 text-teal-300'})[(kind||'').toLowerCase()]||'bg-slate-700 text-slate-400';
     },
-    renderMarkdown(text) { if(!text)return''; try{return marked.parse(text);}catch{return this.escapeHtml(text);} },
+    // El texto lo escribe el LLM a partir de datos de la BD: se sanea siempre.
+    renderMarkdown(text) {
+      if (!text) return '';
+      if (!window.DOMPurify) return this.escapeHtml(text);
+      try { return DOMPurify.sanitize(marked.parse(text)); } catch { return this.escapeHtml(text); }
+    },
     escapeHtml(text) { const d=document.createElement('div'); d.textContent=text; return d.innerHTML; },
     randomColor() {
       return ['#6366f1','#10b981','#f59e0b','#ef4444','#3b82f6','#8b5cf6','#ec4899'][Math.floor(Math.random()*7)];

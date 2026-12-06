@@ -233,7 +233,7 @@ class SpatialNearestNeighborTool(BaseTool):
 
         all_params = params + nbr_params + dist_params + [limit]
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(src, nbr).cursor() as cur:
             cur.execute(sql, all_params)
             rows = _fetchall_dict(cur)
 

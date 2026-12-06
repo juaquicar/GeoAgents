@@ -16,24 +16,45 @@ from dotenv import load_dotenv
 import os
 
 
-load_dotenv(".env")
-load_dotenv(".env.local", override=True)
-
-
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+load_dotenv(BASE_DIR / ".env")
+load_dotenv(BASE_DIR / ".env.local", override=True)
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure--@)_(1j*fblx@b9v-c6^u(5mskvj12(z5w!=7y(cxc$c99z%5%'
+def _env_bool(name: str, default: bool) -> bool:
+    return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
 
-ALLOWED_HOSTS = []
+def _env_list(name: str) -> list:
+    return [item.strip() for item in os.getenv(name, "").split(",") if item.strip()]
+
+
+# DEBUG se activa explícitamente: sin la variable, el arranque es de producción.
+DEBUG = _env_bool("DJANGO_DEBUG", False)
+
+_DEV_SECRET_KEY = 'django-insecure--@)_(1j*fblx@b9v-c6^u(5mskvj12(z5w!=7y(cxc$c99z%5%'
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise RuntimeError(
+            "DJANGO_SECRET_KEY no configurada. Defínela en .env, o usa "
+            "DJANGO_DEBUG=true para desarrollo local."
+        )
+    # Clave fija solo para desarrollo local (DEBUG=true).
+    SECRET_KEY = _DEV_SECRET_KEY
+
+ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS")
+if DEBUG and not ALLOWED_HOSTS:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+
+CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 
 # Application definition
@@ -218,6 +239,12 @@ else:
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GIS_MAP_LAYER_MAX_FEATURES = int(os.getenv("GIS_MAP_LAYER_MAX_FEATURES", "1000"))
+# Teselas vectoriales (MVT) del visor: zoom mínimo al que se sirven, máximo de
+# features por tesela y capa (0 = sin límite) y de atributos por feature.
+GIS_MVT_MIN_ZOOM = int(os.getenv("GIS_MVT_MIN_ZOOM", "13"))
+GIS_MVT_MAX_ZOOM = int(os.getenv("GIS_MVT_MAX_ZOOM", "18"))
+GIS_MVT_TILE_MAX_FEATURES = int(os.getenv("GIS_MVT_TILE_MAX_FEATURES", "5000"))
+GIS_MVT_MAX_FIELDS = int(os.getenv("GIS_MVT_MAX_FIELDS", "12"))
 AGENTS_DEFAULT_LLM_MODEL = os.getenv(
     "AGENTS_DEFAULT_LLM_MODEL",
     "gpt-4o-mini"
@@ -231,5 +258,9 @@ AGENTS_FINAL_GEOJSON_LIMIT = int(
 AGENTS_SYNTHESIZER_TIMEOUT_SECONDS = float(
     os.getenv("AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", "120")
 )
-if not OPENAI_API_KEY:
-    raise RuntimeError("OPENAI_API_KEY not configured")
+# OPENAI_API_KEY se comprueba al crear el cliente (agents_llm.client), no al
+# arrancar: migraciones, tests y CI no necesitan la clave.
+
+# Límites de las conexiones GIS de agentes (ver agents_gis.service)
+AGENTS_GIS_STATEMENT_TIMEOUT_MS = int(os.getenv("AGENTS_GIS_STATEMENT_TIMEOUT_MS", "30000"))
+AGENTS_GIS_SESSION_GUARDS = _env_bool("AGENTS_GIS_SESSION_GUARDS", True)

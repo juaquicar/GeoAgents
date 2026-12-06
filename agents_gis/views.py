@@ -1,14 +1,17 @@
 import json
+import logging
 
 from django.conf import settings
+from django.http import HttpResponse
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import permissions
 
+from . import mvt
 from .introspection import export_gis_layers_catalog
 from .serializers import GisLayerIntrospectionSerializer
 from .service import (
-    _fetchall_dict, _get_layer_cfg, get_gis_connection,
+    _fetchall_dict, _get_layer_cfg, get_agent_gis_layers, get_gis_connection,
     qualified_table, quote_col, get_layer_srid, geom_to_4326, bbox_in_layer_srid,
 )
 
@@ -42,8 +45,10 @@ class GisLayerFeaturesAPIView(APIView):
         if agent_id:
             from agents_core.models import Agent
             from agents_gis.context import set_agent_context, _current_agent as _ca
+            from agents_core.access import visible_agents
             try:
-                agent_obj = Agent.objects.get(pk=int(agent_id))
+                # Solo agentes que el usuario puede usar: el endpoint lee de su BD.
+                agent_obj = visible_agents(request.user).get(pk=int(agent_id))
                 ctx_token = set_agent_context(agent_obj)
             except (Agent.DoesNotExist, ValueError):
                 return Response({"error": "Agente no encontrado"}, status=404)
@@ -123,3 +128,104 @@ class GisLayerFeaturesAPIView(APIView):
             "max_features": max_features,
             "features": features,
         })
+
+
+logger = logging.getLogger(__name__)
+
+
+class _AgentGisContextMixin:
+    """
+    Resuelve el agente de la petición (0 / vacío = catálogo global de settings)
+    y ejecuta el handler con su contexto GIS: conexiones y catálogo propios.
+    """
+
+    def _run_in_agent_context(self, request, agent_id, handler):
+        from agents_core.access import visible_agents
+        from agents_core.models import Agent
+        from agents_gis.context import set_agent_context, _current_agent
+
+        try:
+            agent_pk = int(agent_id or 0)
+        except (TypeError, ValueError):
+            return Response({"error": "Agente no encontrado"}, status=404)
+
+        if not agent_pk:
+            return handler()
+
+        try:
+            # Solo agentes que el usuario puede usar: se lee de su BD.
+            agent = visible_agents(request.user).get(pk=agent_pk)
+        except Agent.DoesNotExist:
+            return Response({"error": "Agente no encontrado"}, status=404)
+
+        token = set_agent_context(agent)
+        try:
+            return handler()
+        finally:
+            _current_agent.reset(token)
+
+
+class GisMvtBridgeAPIView(_AgentGisContextMixin, APIView):
+    """
+    GET /api/gis/mvt/bridge/?agent_id=<id>
+
+    Contrato de render: por cada capa, plantilla de URL de teselas y capas de
+    estilo MapLibre ya construidas. El frontend solo las añade al mapa.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        agent_id = request.query_params.get("agent_id") or 0
+
+        def handler():
+            catalog = get_agent_gis_layers()
+            return Response(mvt.build_bridge(catalog, int(agent_id or 0)))
+
+        return self._run_in_agent_context(request, agent_id, handler)
+
+
+class GisLayerTileAPIView(_AgentGisContextMixin, APIView):
+    """
+    GET /api/gis/tiles/<agent_id>/<layer>/<z>/<x>/<y>.mvt
+
+    Tesela vectorial de una capa. agent_id=0 usa el catálogo global.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, agent_id, layer, z, x, y):
+        return self._run_in_agent_context(
+            request, agent_id, lambda: self._tile(layer, z, x, y)
+        )
+
+    def _tile(self, layer_name, z, x, y):
+        if not mvt.tile_is_valid(z, x, y):
+            return Response({"error": "Tesela fuera de rango"}, status=400)
+
+        layer_cfg = _get_layer_cfg(layer_name)
+        if not layer_cfg:
+            return Response({"error": f"Capa '{layer_name}' no encontrada"}, status=404)
+
+        # Por debajo del zoom mínimo una tesela abarca media tabla: no se sirve.
+        if z < mvt.mvt_min_zoom():
+            return self._tile_response(b"")
+
+        sql, params = mvt.build_tile_sql(layer_cfg, z, x, y)
+        try:
+            with get_gis_connection(layer_cfg).cursor() as cur:
+                cur.execute(sql, params)
+                row = cur.fetchone()
+        except Exception:
+            logger.exception("Error generando tesela %s/%s/%s/%s", layer_name, z, x, y)
+            return Response({"error": "No se pudo generar la tesela"}, status=500)
+
+        return self._tile_response(bytes(row[0]) if row and row[0] else b"")
+
+    @staticmethod
+    def _tile_response(tile: bytes):
+        if not tile:
+            response = HttpResponse(status=204)
+        else:
+            response = HttpResponse(tile, content_type="application/vnd.mapbox-vector-tile")
+        # Caché corta y privada: las teselas dependen del usuario y de datos vivos.
+        response["Cache-Control"] = "private, max-age=60"
+        return response

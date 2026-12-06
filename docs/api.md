@@ -1567,3 +1567,69 @@ La API de GeoAgents no solo expone agentes y ejecuciones, sino también memoria 
 * analizar estrategias exitosas y fallidas
 * mantener conversaciones multi-turno con contexto acumulado mediante `session_id`
 * construir observabilidad real sobre agentes GIS y no GIS
+
+---
+
+# Seguridad y acceso
+
+## Propiedad de agentes
+
+- `Agent.owner` es el usuario que creó el agente por API. Los agentes sin propietario son compartidos.
+- **Usar** un agente (verlo, lanzar runs, pintar sus capas): su propietario, el staff y, si no tiene propietario, cualquier usuario autenticado.
+- **Modificar / borrar / inspeccionar**: solo el propietario o el staff. Un agente sin propietario solo lo modifica el staff.
+- La respuesta incluye `owner` y `can_manage`.
+
+## Credenciales GIS
+
+- `gis_db_connections[].password` **nunca** se devuelve. En su lugar llega `has_password: true|false`.
+- Quien no puede gestionar el agente solo ve `alias`, `schema` e `is_default` de cada conexión.
+- Al actualizar, una conexión sin `password` conserva la guardada **solo si** no cambian `host`, `port`, `db_name` ni `user`. Si cambia el destino hay que reenviar la contraseña.
+
+## SQL generado por el LLM (`final_sql`)
+
+- Se valida con `agents_core/sql_guard.py`: un único `SELECT`, solo tablas del catálogo del agente (también en `FROM a, b` y subconsultas), solo funciones `ST_*` y una lista corta de agregados, sin catálogos del sistema ni comentarios.
+- `GET /api/runs/{id}/geojson/` lo ejecuta en una transacción `READ ONLY` con `statement_timeout`.
+- Las conexiones GIS de agentes abren la sesión en solo lectura y con `statement_timeout` (`AGENTS_GIS_STATEMENT_TIMEOUT_MS`, `AGENTS_GIS_SESSION_GUARDS`).
+
+---
+
+# Visor: teselas vectoriales (MVT)
+
+El visor pinta las capas con teselas vectoriales, siguiendo el modelo de aGIS: el servidor decide qué se pinta y cómo, y el frontend solo añade a MapLibre lo que recibe.
+
+## GET /api/gis/mvt/bridge/?agent_id=<id>
+
+Contrato de render del catálogo del agente (`agent_id=0` o ausente: catálogo global de settings).
+
+```json
+{
+  "min_zoom": 13,
+  "max_zoom": 18,
+  "layers": [
+    {
+      "name": "parcelas",
+      "geometry_kind": "polygon",
+      "color": "#6366f1",
+      "source_layer": "parcelas",
+      "tile_url_template": "/api/gis/tiles/3/parcelas/{z}/{x}/{y}.mvt",
+      "style_layers": [
+        {"id": "ui-mvt-parcelas-fill", "type": "fill", "source-layer": "parcelas", "minzoom": 13, "paint": {"...": "..."}},
+        {"id": "ui-mvt-parcelas-outline", "type": "line", "source-layer": "parcelas", "minzoom": 13, "paint": {"...": "..."}}
+      ]
+    }
+  ]
+}
+```
+
+Las capas llegan en orden de pintado (polígonos, líneas, puntos). Cada `style_layers[]` es una capa MapLibre completa salvo `source`, que pone el cliente.
+
+## GET /api/gis/tiles/<agent_id>/<layer>/<z>/<x>/<y>.mvt
+
+Tesela de una capa (`application/vnd.mapbox-vector-tile`). Requiere la misma autenticación que el resto de la API (el visor añade `Authorization: Token …` con `transformRequest`).
+
+- `204` si la tesela está vacía o `z` es menor que `GIS_MVT_MIN_ZOOM`.
+- Cada feature lleva `fid` (id como texto) y hasta `GIS_MVT_MAX_FIELDS` atributos de `fields`, como texto de 200 caracteres máximo.
+- Máximo `GIS_MVT_TILE_MAX_FEATURES` features por tesela y capa (0 = sin límite).
+- La geometría se reproyecta a 3857 desde el SRID de la capa; el filtro espacial usa el SRID nativo para aprovechar su índice GiST.
+
+`GET /api/gis/features/` (GeoJSON por bbox) sigue disponible, pero el visor ya no lo usa.

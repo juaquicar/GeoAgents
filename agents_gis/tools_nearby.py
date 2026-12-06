@@ -159,7 +159,7 @@ class SpatialNearbyTool(BaseTool):
             LIMIT %s OFFSET %s
         """
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(layer).cursor() as cur:
             cur.execute(count_sql, where_params)
             count_total = cur.fetchone()[0]
 

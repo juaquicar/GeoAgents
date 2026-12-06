@@ -15,7 +15,7 @@ from agents_tools.base import ToolResult
 from agents_tools.executor import invoke_tool
 from agents_llm.planner import plan_run
 from agents_llm.synthesizer import synthesize_run
-from .sql_guard import validate_sql
+from .sql_guard import allowed_sql_tables, validate_sql
 
 
 MAX_PLANNER_TOOL_STEPS = getattr(settings, "AGENTS_MAX_PLANNER_TOOL_STEPS", 5)
@@ -852,13 +852,22 @@ def execute_run(run: Run) -> Run:
             # Validar SQL antes de persistir (rechazar si no es seguro)
             final_sql = ""
             if raw_sql:
-                allowed_tables = [
-                    layer.get("table") for layer in gis_layers_catalog if layer.get("table")
-                ]
+                from agents_gis.service import get_gis_schema
+                allowed_tables = allowed_sql_tables(gis_layers_catalog, get_gis_schema())
                 try:
-                    final_sql = validate_sql(raw_sql, allowed_tables=allowed_tables or None)
-                except ValueError:
+                    # Sin catálogo no hay ninguna tabla autorizada: no se guarda SQL.
+                    if not allowed_tables:
+                        raise ValueError("agente sin catálogo de capas")
+                    final_sql = validate_sql(raw_sql, allowed_tables=allowed_tables)
+                except ValueError as exc:
                     final_sql = ""
+                    log_step(
+                        run,
+                        kind="system",
+                        name="sql_guard.rejected",
+                        input_json={"final_sql": raw_sql},
+                        output_json={"reason": str(exc)},
+                    )
 
             log_step(
                 run,

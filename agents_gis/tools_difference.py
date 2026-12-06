@@ -129,7 +129,7 @@ class SpatialDifferenceTool(BaseTool):
         # Reordenar params: source_id al final (WHERE)
         params_reordered = params[1:] + [source_id]
 
-        with get_gis_connection().cursor() as cur:
+        with get_gis_connection(src, sub).cursor() as cur:
             cur.execute(sql, params_reordered)
             rows = cur.fetchall()
             if not rows:
