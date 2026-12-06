@@ -102,6 +102,8 @@ class Run(models.Model):
     step_seq = models.PositiveIntegerField(default=0)
 
     final_text = models.TextField(blank=True, default="")
+    # Obsoleto: el LLM ya no genera SQL (ver agents_core.map_selection). La
+    # columna se conserva por los runs antiguos; no se lee ni se escribe.
     final_sql = models.TextField(blank=True, default="")
 
     # Identificador de sesión conversacional.

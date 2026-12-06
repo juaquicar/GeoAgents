@@ -1,6 +1,5 @@
 """
 Tests del endurecimiento de seguridad:
-- sql_guard: el SQL del LLM solo puede leer capas del catálogo.
 - Agentes: propiedad, y credenciales GIS que nunca salen por la API.
 - Conexiones GIS: cada capa se consulta en su propia conexión.
 """
@@ -12,99 +11,10 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from agents_core.models import Agent, Run
-from agents_core.sql_guard import allowed_sql_tables, layers_for_sql, validate_sql
 from agents_gis.context import _current_agent, set_agent_context
 from agents_gis.service import get_gis_schema, qualified_table, resolve_gis_alias
 
 User = get_user_model()
-
-ALLOWED = ["public.parcelas", "red.tramos", "public.farolas"]
-
-
-class SqlGuardTests(SimpleTestCase):
-    def assertRejected(self, sql, allowed=ALLOWED):
-        with self.assertRaises(ValueError, msg=sql):
-            validate_sql(sql, allowed)
-
-    def test_accepts_highlight_query_shapes(self):
-        accepted = [
-            "SELECT ST_AsGeoJSON(ST_Transform(t.the_geom, 4326)) AS geom_geojson, t.id AS fid, "
-            "'result' AS _feature_type FROM public.parcelas t WHERE t.id IN (1,2,3) AND "
-            "ST_Intersects(t.the_geom, ST_Transform(ST_MakeEnvelope(-3.7,40.4,-3.6,40.5,4326),25830)) "
-            "LIMIT :limit",
-            "SELECT ST_AsGeoJSON(t.geom) AS geom_geojson, t.id AS fid, 'source' AS _feature_type "
-            "FROM red.tramos t WHERE t.id = 5 UNION ALL "
-            "SELECT ST_AsGeoJSON(ST_MakeLine(ST_Centroid(a.geom), ST_Centroid(b.geom))), NULL, 'connection' "
-            "FROM red.tramos a, farolas b WHERE a.id=1 AND b.id=2 LIMIT 100;",
-            'WITH r AS (SELECT id, geom FROM "red"."tramos") '
-            "SELECT ST_AsGeoJSON(r.geom) AS geom_geojson, r.id AS fid, 'result' AS _feature_type "
-            "FROM r JOIN parcelas p ON ST_Intersects(r.geom, p.the_geom) LIMIT 10",
-        ]
-        for sql in accepted:
-            self.assertTrue(validate_sql(sql, ALLOWED), sql)
-
-    def test_string_literals_are_not_scanned_as_sql(self):
-        sql = "SELECT id AS fid FROM parcelas WHERE name = 'it''s; DROP TABLE x -- pg_shadow'"
-        self.assertEqual(validate_sql(sql, ALLOWED), sql)
-
-    def test_rejects_tables_outside_catalog(self):
-        self.assertRejected("SELECT * FROM auth_user")
-        self.assertRejected("SELECT * FROM otro.parcelas")
-        # La tabla sin esquema solo equivale a public.<tabla>
-        self.assertRejected("SELECT * FROM tramos")
-
-    def test_rejects_tables_hidden_in_joins_and_subqueries(self):
-        self.assertRejected("SELECT * FROM parcelas t, auth_user u")
-        self.assertRejected("SELECT * FROM parcelas p,\nauth_user")
-        self.assertRejected("SELECT 1 FROM parcelas JOIN auth_user u ON true")
-        self.assertRejected("SELECT 1 FROM parcelas, (SELECT * FROM auth_user) u")
-        self.assertRejected("SELECT (SELECT password FROM auth_user LIMIT 1) FROM parcelas")
-        self.assertRejected("SELECT 1 FROM parcelas CROSS JOIN LATERAL (SELECT 1 FROM auth_user) u")
-        self.assertRejected("SELECT 1 FROM red.tramos WHERE id IN (SELECT id FROM secret.tramos)")
-
-    def test_rejects_system_catalogs(self):
-        self.assertRejected("SELECT * FROM parcelas t, pg_shadow s")
-        self.assertRejected("SELECT * FROM information_schema.tables")
-
-    def test_rejects_functions_outside_allowlist(self):
-        for call in (
-            "dblink('host=x', 'select 1')",
-            "lo_get(1)",
-            "query_to_xml('select 1', true, true, '')",
-            "set_config('a', 'b', false)",
-            "current_setting('x')",
-            '"pg_sleep"(10)',
-            "version()",
-        ):
-            self.assertRejected(f"SELECT {call} FROM parcelas")
-
-    def test_rejects_writes_and_multiple_statements(self):
-        self.assertRejected("UPDATE parcelas SET a = 1")
-        self.assertRejected("SELECT 1 FROM parcelas; DELETE FROM parcelas")
-        self.assertRejected("SELECT 1 INTO x FROM parcelas")
-        self.assertRejected("WITH d AS (DELETE FROM parcelas RETURNING id) SELECT id FROM d")
-
-    def test_rejects_constructs_that_defeat_the_scanner(self):
-        self.assertRejected("SELECT 1 FROM parcelas /* x */")
-        self.assertRejected("SELECT 1 FROM parcelas -- x")
-        self.assertRejected("SELECT $$a$$ FROM parcelas")
-        self.assertRejected("SELECT E'\\'' , pg_sleep(1) FROM parcelas")
-        self.assertRejected("SELECT 'sin cerrar FROM parcelas")
-
-    def test_allowed_sql_tables_qualifies_with_schema(self):
-        catalog = [{"table": "a"}, {"table": "b", "schema": "red"}, {"name": "sin_tabla"}]
-        self.assertEqual(allowed_sql_tables(catalog), ["public.a", "red.b"])
-        self.assertEqual(allowed_sql_tables(catalog, "gis"), ["gis.a", "red.b"])
-
-    def test_layers_for_sql_finds_catalog_layers(self):
-        catalog = [
-            {"name": "parcelas", "table": "parcelas"},
-            {"name": "tramos", "table": "tramos", "schema": "red"},
-            {"name": "farolas", "table": "farolas"},
-        ]
-        found = layers_for_sql("SELECT 1 FROM parcelas p JOIN red.tramos t ON true", catalog)
-        self.assertEqual([layer["name"] for layer in found], ["parcelas", "tramos"])
-
 
 CONN_MAIN = {
     "alias": "main", "host": "db1.example.com", "port": 5432, "db_name": "gis",

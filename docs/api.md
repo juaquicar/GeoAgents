@@ -1586,10 +1586,26 @@ La API de GeoAgents no solo expone agentes y ejecuciones, sino también memoria 
 - Quien no puede gestionar el agente solo ve `alias`, `schema` e `is_default` de cada conexión.
 - Al actualizar, una conexión sin `password` conserva la guardada **solo si** no cambian `host`, `port`, `db_name` ni `user`. Si cambia el destino hay que reenviar la contraseña.
 
-## SQL generado por el LLM (`final_sql`)
+## Resultado en el mapa (`map_selection`)
 
-- Se valida con `agents_core/sql_guard.py`: un único `SELECT`, solo tablas del catálogo del agente (también en `FROM a, b` y subconsultas), solo funciones `ST_*` y una lista corta de agregados, sin catálogos del sistema ni comentarios.
-- `GET /api/runs/{id}/geojson/` lo ejecuta en una transacción `READ ONLY` con `statement_timeout`.
+El LLM no escribe SQL. Al terminar un run, el runner guarda en `output_json.map_selection` qué resaltar, sacado de los resultados de las tools:
+
+```json
+{
+  "layers": [
+    {"layer": "arquetas", "role": "source", "ids": ["7"]},
+    {"layer": "portales", "role": "result", "ids": ["12", "15"]}
+  ],
+  "features": [],
+  "truncated": false
+}
+```
+
+- `role`: `result` (lo que responde a la pregunta), `source` (de dónde se parte), `neighbor` (el otro lado de una relación). Un paso cuyo resultado alimenta a otro paso pasa de `result` a `source`.
+- `features`: geometrías de apoyo calculadas por las tools (líneas `connection` entre vecinos más cercanos, puntos de inicio y fin de una ruta).
+- Máximo 500 ids por capa y rol; si se recorta, `truncated: true`.
+- `GET /api/runs/{id}/geojson/` devuelve la `FeatureCollection`: busca cada capa en el catálogo **actual** del agente y lee sus geometrías por id, con los ids como parámetros, en una transacción `READ ONLY` con `statement_timeout`. Cada feature lleva `fid`, `layer` y `_feature_type` (el rol). Límite total: `AGENTS_FINAL_GEOJSON_LIMIT` (500).
+- Sin nada que resaltar devuelve una colección vacía. En runs anteriores a este cambio la selección se calcula de sus pasos; su `final_sql` no se ejecuta.
 - Las conexiones GIS de agentes abren la sesión en solo lectura y con `statement_timeout` (`AGENTS_GIS_STATEMENT_TIMEOUT_MS`, `AGENTS_GIS_SESSION_GUARDS`).
 
 ---

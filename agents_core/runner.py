@@ -17,7 +17,7 @@ from agents_tools.executor import invoke_tool
 from agents_llm.client import collect_llm_usage, summarize_llm_usage
 from agents_llm.planner import plan_run
 from agents_llm.synthesizer import synthesize_run
-from .sql_guard import allowed_sql_tables, validate_sql
+from .map_selection import build_map_selection
 
 
 MAX_PLANNER_TOOL_STEPS = getattr(settings, "AGENTS_MAX_PLANNER_TOOL_STEPS", 5)
@@ -933,8 +933,6 @@ def execute_run(run: Run) -> Run:
                     break
 
             from agents_llm.planner import _build_session_context
-            gis_layers_catalog = list(getattr(run.agent, "gis_layers_catalog", None) or [])
-            map_context = payload.get("map_context") or {}
             with collect_llm_usage() as calls:
                 synthesis = synthesize_run(
                     goal=goal,
@@ -943,39 +941,24 @@ def execute_run(run: Run) -> Run:
                     plan=plan,
                     step_outputs=executed_outputs,
                     session_context=_build_session_context(run),
-                    gis_layers_catalog=gis_layers_catalog,
-                    map_context=map_context or None,
                 )
             synth_latency_ms = _llm_stage("synthesize", calls)
             final_text = synthesis["final_text"]
-            raw_sql = synthesis["final_sql"]
 
-            # Validar SQL antes de persistir (rechazar si no es seguro)
-            final_sql = ""
-            if raw_sql:
-                from agents_gis.service import get_gis_schema
-                allowed_tables = allowed_sql_tables(gis_layers_catalog, get_gis_schema())
-                try:
-                    # Sin catálogo no hay ninguna tabla autorizada: no se guarda SQL.
-                    if not allowed_tables:
-                        raise ValueError("agente sin catálogo de capas")
-                    final_sql = validate_sql(raw_sql, allowed_tables=allowed_tables)
-                except ValueError as exc:
-                    final_sql = ""
-                    log_step(
-                        run,
-                        kind="system",
-                        name="sql_guard.rejected",
-                        input_json={"final_sql": raw_sql},
-                        output_json={"reason": str(exc)},
-                    )
+            # Qué resaltar en el mapa: capa + ids sacados de los resultados de
+            # las tools. El LLM no escribe SQL.
+            map_selection = build_map_selection(
+                executed_outputs,
+                list(getattr(run.agent, "gis_layers_catalog", None) or []),
+                plan,
+            )
 
             log_step(
                 run,
                 kind="llm",
                 name="llm.synthesize",
                 input_json={"goal": goal, "step_outputs": executed_outputs},
-                output_json={"final_text": final_text, "final_sql": final_sql},
+                output_json={"final_text": final_text},
                 latency_ms=synth_latency_ms,
             )
 
@@ -990,6 +973,7 @@ def execute_run(run: Run) -> Run:
                 "executed_outputs": executed_outputs,
                 "verification_summary": verification_summary,
                 "final_text": final_text,
+                "map_selection": map_selection,
                 "llm_usage": {
                     "stages": llm_stages,
                     "total": summarize_llm_usage(llm_calls),
@@ -1006,11 +990,10 @@ def execute_run(run: Run) -> Run:
 
             run.output_json = result
             run.final_text = final_text
-            run.final_sql = final_sql
             run.status = "succeeded"
             run.error = ""
             run.ended_at = timezone.now()
-            run.save(update_fields=["output_json", "final_text", "final_sql", "status", "error", "ended_at"])
+            run.save(update_fields=["output_json", "final_text", "status", "error", "ended_at"])
             persist_run_intelligence(run)
 
             log_step(

@@ -21,7 +21,7 @@ plan -> execute -> verify -> optional replan -> synthesize
 * **Verification and replanning**: each step can carry a hypothesis and success criteria; a failed or refuted step triggers a new plan that reuses what already succeeded.
 * **Bring your own database**: each agent connects to one or more PostGIS databases and gets its layer catalog by introspection.
 * **Built-in map viewer** (MapLibre GL) fed by server-rendered vector tiles (MVT), with results highlighted on the map.
-* **Safe by default**: read-only GIS sessions, statement timeouts, a whitelist validator for LLM-generated SQL, per-agent ownership and masked credentials.
+* **Safe by default**: read-only GIS sessions, statement timeouts, no LLM-written SQL, per-agent ownership and masked credentials.
 * **Full trace through a REST API**: plans, tool calls, timings, LLM token usage and verification results for every run.
 
 GeoAgents is aimed at GIS applications, geospatial platforms, telecom and utility network analysis, digital twins and spatial intelligence systems.
@@ -447,7 +447,7 @@ The bundled frontend (`/`) is a chat plus a MapLibre GL map:
 GeoAgents runs LLM-planned work against your databases, so the defaults are restrictive:
 
 * GIS connections open read-only sessions with a statement timeout
-* SQL written by the LLM is checked against a whitelist of functions and tables, then executed in a `READ ONLY` transaction
+* the LLM never writes SQL: tools build parameterised queries from the agent's layer catalog, and map results are fetched by layer and feature id
 * agents belong to a user; only the owner or staff can use or edit them
 * database passwords are never returned by the API
 * LLM output is sanitized before it is rendered in the browser
@@ -503,7 +503,7 @@ python manage.py test                              # full suite
 python manage.py test tests.test_api_core          # one module
 ```
 
-The suite covers the REST API, plan validation, multi-step execution, replanning, verification states, the SQL validator, access control, vector tiles and the GIS tools against real PostGIS.
+The suite covers the REST API, plan validation, multi-step execution, replanning, verification states, map selections, access control, vector tiles and the GIS tools against real PostGIS.
 
 ---
 
@@ -623,7 +623,6 @@ docs/manual_regression.md
 Next steps under consideration:
 
 * asynchronous runs with live step streaming
-* results built from feature ids instead of LLM-written SQL
 * native tool calling with structured outputs
 * semantic memory for plan hints (embeddings)
 * automated planner evaluation suite

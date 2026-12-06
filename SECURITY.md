@@ -16,7 +16,7 @@ Confirmed reports are fixed on `main` and credited in the changelog unless you p
 
 GeoAgents executes LLM-planned queries against PostGIS databases. Reports are especially useful for:
 
-* ways around the SQL validator (`agents_core/sql_guard.py`) or the read-only session limits
+* ways to make a tool or the map result read tables outside the agent's layer catalog, or around the read-only session limits
 * access to agents, runs or GIS layers owned by another user
 * exposure of stored database credentials
 * injection through layer names, filters or LLM output rendered in the frontend

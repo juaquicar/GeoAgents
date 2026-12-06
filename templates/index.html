@@ -183,7 +183,7 @@
                     </button>
                   </template>
                 </div>
-                <div x-show="msg.hasFinalSql && msg.role === 'agent'" class="mt-2 not-prose">
+                <div x-show="msg.hasMapResult && msg.role === 'agent'" class="mt-2 not-prose">
                   <button @click="chatShowOnMap(msg.runId)"
                     class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1 rounded-lg">
                     🗺 Ver en el mapa
@@ -323,10 +323,8 @@
                 <button @click="executeRun(runs.selected.id)" x-show="runs.selected.status === 'pending'"
                   class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1.5 rounded-lg">▶ Ejecutar</button>
                 <button @click="showRunOnMap(runs.selected)"
-                  :class="runs.selected.final_sql ? 'bg-indigo-700 hover:bg-indigo-600' : 'bg-slate-700 hover:bg-slate-600'"
-                  class="text-xs px-3 py-1.5 rounded-lg"
-                  :title="runs.selected.final_sql ? 'Visualizar resultado GeoJSON en el mapa' : 'Ver geometrías extraídas de los pasos'"
-                  x-text="runs.selected.final_sql ? '🗺 Ver en el mapa' : '📍 Ver en mapa'"></button>
+                  class="bg-indigo-700 hover:bg-indigo-600 text-xs px-3 py-1.5 rounded-lg"
+                  title="Resaltar en el mapa los elementos del resultado">🗺 Ver en el mapa</button>
               </div>
             </div>
             <div x-show="runs.selected.final_text || runs.selected.output_json?.final_text || runs.selected.output_json?.answer" class="px-6 py-4 bg-slate-800 border-b border-slate-700 shrink-0">
@@ -1370,15 +1368,13 @@ function app() {
         const answer = run.final_text || run.output_json?.final_text || run.output_json?.answer || run.output_json?.summary || '(Sin respuesta del agente)';
         const stepsResp = await this.api('GET', `/api/runs/${runId}/steps/`);
         const steps = stepsResp.ok ? (stepsResp.data?.results || stepsResp.data || []) : [];
-        const hasFinalSql = !!run.final_sql;
-        this.chat.messages.push({ role:'agent', content: answer||'(Sin respuesta)', runId, steps: steps.slice(0,10), hasFinalSql });
+        // Lo que se resalta lo decide el backend (capa + ids de los resultados).
+        const geoR = await this.api('GET', `/api/runs/${runId}/geojson/`);
+        const mapFeatures = geoR.ok ? (geoR.data.features || []) : [];
+        const hasMapResult = mapFeatures.length > 0;
+        this.chat.messages.push({ role:'agent', content: answer||'(Sin respuesta)', runId, steps: steps.slice(0,10), hasMapResult });
         if (this.page === 'runs') this.loadRuns();
-        if (hasFinalSql) {
-          const geoR = await this.api('GET', `/api/runs/${runId}/geojson/`);
-          if (geoR.ok && geoR.data.features?.length > 0) {
-            this.addFinalGeoJsonToMap(geoR.data.features, 'chat');
-          }
-        }
+        if (hasMapResult) this.addFinalGeoJsonToMap(mapFeatures, 'chat');
       } catch(e) {
         this.chat.messages.push({ role:'agent', content:`Error: ${e.message}` });
       } finally {
@@ -1473,13 +1469,9 @@ function app() {
       this.setPage('map');
       await this.$nextTick();
       const doShow = async () => {
-        if (run.final_sql) {
-          const r = await this.api('GET', `/api/runs/${run.id}/geojson/`);
-          if (r.ok && r.data.features?.length > 0) {
-            this.addFinalGeoJsonToMap(r.data.features, 'map');
-          } else {
-            this.extractAndAddGeoJsonFromSteps(this.runs.trace, 'map');
-          }
+        const r = await this.api('GET', `/api/runs/${run.id}/geojson/`);
+        if (r.ok && r.data.features?.length > 0) {
+          this.addFinalGeoJsonToMap(r.data.features, 'map');
         } else {
           this.extractAndAddGeoJsonFromSteps(this.runs.trace, 'map');
         }

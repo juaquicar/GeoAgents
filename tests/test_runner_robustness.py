@@ -84,7 +84,7 @@ class LogStepConcurrencyTests(TransactionTestCase):
         self.assertEqual(sorted(idxs), list(range(1, len(idxs) + 1)))
 
 
-@patch("agents_core.runner.synthesize_run", return_value={"final_text": "ok", "final_sql": ""})
+@patch("agents_core.runner.synthesize_run", return_value={"final_text": "ok"})
 class RunnerReplanAndSkipTests(TestCase):
     @patch("agents_core.runner.invoke_tool")
     @patch("agents_core.runner.plan_run")

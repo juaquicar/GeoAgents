@@ -8,7 +8,6 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 * Vector tile (MVT) endpoints and a MapLibre style bridge; the map viewer draws agent layers from tiles.
 * Agent ownership (`Agent.owner`): only the owner or staff can use or edit an agent.
-* Whitelist validator for LLM-generated SQL, executed in a `READ ONLY` transaction with a statement timeout.
 * `llm_usage` in run results: token usage and latency per LLM stage.
 * `timeout_s` on a step now cancels the running query in PostgreSQL.
 * Short-lived cache of network segments shared by the network tools (`AGENTS_GIS_NETWORK_CACHE_TTL_S`).
@@ -16,10 +15,20 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* The LLM no longer writes SQL. What a run highlights on the map is a selection (layer + feature ids + role)
+  taken from the tool results and stored in `output_json.map_selection`; `GET /api/runs/{id}/geojson/` builds
+  the query from the agent's layer catalog. It also works for runs created before this change.
+* `GET /api/runs/{id}/geojson/` returns an empty collection (not a 400) when there is nothing to show, and
+  reports `truncated`. `AGENTS_FINAL_GEOJSON_LIMIT` now defaults to 500.
 * GIS tools resolve the database connection per layer and refuse to mix layers from different databases.
 * The API no longer returns GIS connection passwords (`has_password` instead).
 * `DEBUG` is opt-in (`DJANGO_DEBUG`); `DJANGO_SECRET_KEY` is required outside debug.
 * After a replan, steps identical to ones that already succeeded reuse their result.
+
+### Removed
+
+* `final_sql` from the run API, the SQL part of the synthesizer prompt and `agents_core/sql_guard.py`.
+  The `Run.final_sql` column stays in the database for old runs but is never read or executed.
 * A step whose dependency or `$step:` reference cannot be resolved is marked as skipped and follows its `on_fail` policy instead of failing the run.
 * Planner prompt reordered for provider prefix caching and sent as compact JSON.
 * `spatial.nearby` uses the spatial index through a bounding-box prefilter.

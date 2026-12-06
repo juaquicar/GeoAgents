@@ -313,7 +313,7 @@ class RunLlmUsageTests(TestCase):
 
         def fake_synth(**kwargs):
             llm_client._record_usage(_fake_response(300, 50, 0), "m", 25)
-            return {"final_text": "hecho", "final_sql": ""}
+            return {"final_text": "hecho"}
 
         with patch("agents_core.runner.plan_run", side_effect=fake_plan), \
                 patch("agents_core.runner.synthesize_run", side_effect=fake_synth):

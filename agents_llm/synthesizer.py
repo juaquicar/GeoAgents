@@ -67,65 +67,9 @@ Si session_context está presente:
 - Si el turno anterior encontró N elementos y el actual refina la búsqueda, puedes hacer referencia al análisis previo de forma natural.
 - No repitas literalmente el contenido del turno anterior; sintetiza el progreso de la conversación.
 - Si un turno previo tiene ok=false, no lo menciones como resultado previo válido.
-"""
 
-SYNTHESIZER_SQL_ADDENDUM = """
-Además de final_text, debes generar final_sql: una sentencia SELECT PostGIS que RESALTE
-visualmente el resultado del análisis sobre el mapa (no todas las features del área,
-sino exactamente las que forman el resultado: los tramos de la ruta, los elementos
-encontrados, las líneas de conexión, etc.).
-
-══════════════════════════════════════════════════════
-PRINCIPIO CLAVE: usa los datos concretos de los steps
-══════════════════════════════════════════════════════
-Los structured_facts y tool_facts contienen los resultados reales de las tools.
-Extrae de ahí los IDs, coordenadas o atributos que identifican las features del resultado,
-y úsalos en la WHERE clause con IN (...) o condiciones exactas.
-
-Ejemplos por tool:
-- spatial.network_trace / route_cost → los "path_segments" tienen IDs de tramos;
-  usa WHERE id IN (id1, id2, id3, ...) para devolver solo esos tramos con _feature_type='result'
-- spatial.nearest_neighbor → src_fid e nbr_fid identifican el par más cercano;
-  UNION ALL: source WHERE id=src_fid ('source'), neighbor WHERE id=nbr_fid ('neighbor'),
-  línea ST_MakeLine(centroide_src, centroide_nbr) ('connection')
-- spatial.within_distance / intersects → usa los fid devueltos con WHERE id IN (...)
-- spatial.query_layer / context_pack → features del resultado con WHERE id IN (...)
-  Si hay demasiados, usa WHERE + filtro del bbox con ST_Intersects
-
-══════════════════════════════════════════════════════
-REGLAS OBLIGATORIAS DE SQL
-══════════════════════════════════════════════════════
-1. SELECT: EXACTAMENTE tres columnas, ni una más:
-   a) ST_AsGeoJSON(ST_Transform(t.<geom_col>, 4326)) AS geom_geojson
-      (si SRID ya es 4326: ST_AsGeoJSON(t.<geom_col>) AS geom_geojson)
-   b) t.<id_col> AS fid
-   c) '<feature_type>' AS _feature_type
-   NUNCA añadas otras columnas de atributos — causarán errores si no existen.
-
-2. FILTRO ESPACIAL con bbox — SIEMPRE incluirlo:
-   El bbox viene en map_context.bbox en WGS84 (west, south, east, north en grados).
-   - Capa en 4326:   AND ST_Intersects(t.<geom_col>, ST_MakeEnvelope(west, south, east, north, 4326))
-   - Capa en 25830:  AND ST_Intersects(t.<geom_col>, ST_Transform(ST_MakeEnvelope(west, south, east, north, 4326), 25830))
-   NUNCA uses ST_MakeEnvelope con coordenadas en grados y SRID proyectado.
-
-3. WHERE con IDs concretos (cuando los tengas de los structured_facts):
-   AND t.<id_col> IN (id1, id2, ...)
-
-4. LIMIT :limit al final.
-
-5. Solo tablas de gis_layers_catalog. Usa schema.tabla en el FROM. Solo lectura.
-
-6. Para nearest_neighbor/within_distance usa UNION ALL:
-   SELECT geom, id, 'source' ... UNION ALL SELECT geom, id, 'neighbor' ... UNION ALL SELECT ST_MakeLine(...), null, 'connection'
-
-7. Si no hay datos suficientes devuelve final_sql = "".
-
-══════════════════════════════════════════════════════
-Devuelve exactamente este JSON:
-{
-  "final_text": "...",
-  "final_sql": "SELECT ..."
-}
+Devuelve exactamente este JSON, sin nada más:
+{"final_text": "..."}
 """
 
 
@@ -1350,8 +1294,6 @@ def build_synthesizer_user_prompt(
     plan: Dict[str, Any],
     step_outputs: List[Dict[str, Any]],
     session_context: List[Dict[str, Any]] | None = None,
-    gis_layers_catalog: List[Dict[str, Any]] | None = None,
-    map_context: Dict[str, Any] | None = None,
 ) -> str:
     executed_tool_names = [
         step.get("name")
@@ -1390,25 +1332,6 @@ def build_synthesizer_user_prompt(
         if prev:
             payload["session_context"] = prev
 
-    if gis_layers_catalog:
-        catalog_summary = [
-            {
-                "name": layer.get("name"),
-                "table": layer.get("table"),
-                "schema": layer.get("schema"),
-                "geom_col": layer.get("geom_col", "the_geom"),
-                "id_col": layer.get("id_col", "id"),
-                "srid": layer.get("srid", 4326),
-            }
-            for layer in gis_layers_catalog
-            if layer.get("name") and layer.get("table")
-        ]
-        if catalog_summary:
-            payload["gis_layers_catalog"] = catalog_summary
-
-    if map_context:
-        payload["map_context"] = map_context
-
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -1420,12 +1343,10 @@ def synthesize_run(
     plan: Dict[str, Any],
     step_outputs: List[Dict[str, Any]],
     session_context: List[Dict[str, Any]] | None = None,
-    gis_layers_catalog: List[Dict[str, Any]] | None = None,
-    map_context: Dict[str, Any] | None = None,
 ) -> Dict[str, str]:
     """
-    Devuelve un dict con 'final_text' y 'final_sql'.
-    'final_sql' puede ser cadena vacía si el LLM no genera query útil.
+    Devuelve un dict con 'final_text'. Lo que se resalta en el mapa no lo
+    decide el LLM: sale de los resultados de las tools (agents_core.map_selection).
     """
     user_prompt = build_synthesizer_user_prompt(
         goal=goal,
@@ -1434,14 +1355,12 @@ def synthesize_run(
         plan=plan,
         step_outputs=step_outputs,
         session_context=session_context,
-        gis_layers_catalog=gis_layers_catalog,
-        map_context=map_context,
     )
     from django.conf import settings as dj_settings
     synthesizer_timeout = float(
         getattr(dj_settings, "AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", 120.0)
     )
-    system_prompt = SYNTHESIZER_SYSTEM_PROMPT + SYNTHESIZER_SQL_ADDENDUM
+    system_prompt = SYNTHESIZER_SYSTEM_PROMPT
     result = chat_completion_json(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
@@ -1450,5 +1369,4 @@ def synthesize_run(
     )
     return {
         "final_text": str(result.get("final_text") or ""),
-        "final_sql": str(result.get("final_sql") or ""),
     }

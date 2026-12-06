@@ -14,49 +14,6 @@ from .access import can_manage_agent, visible_agents
 from .runner import execute_run
 
 
-def _fix_envelope_srid(sql: str, catalog: list) -> str:
-    """
-    Corrige el SRID en llamadas ST_MakeEnvelope(..., 4326) que no estén ya
-    envueltas en ST_Transform cuando la capa referenciada tiene un SRID distinto
-    de 4326 (p.ej. 25830 UTM).
-
-    Sin esta corrección, ST_Intersects(geom_25830, envelope_4326) devuelve
-    siempre 0 filas porque PostGIS compara coordenadas en proyecciones distintas.
-    """
-    import re
-
-    # Tablas referenciadas en FROM/JOIN (sin schema prefix)
-    table_re = re.compile(r'\b(?:FROM|JOIN)\s+(?:\w+\.)?(\w+)\b', re.IGNORECASE)
-    referenced = {m.group(1).lower() for m in table_re.finditer(sql)}
-
-    # Buscar SRID de la primera capa catalogada que no sea 4326
-    layer_srid = None
-    for layer in catalog:
-        table = (layer.get("table") or "").lower().split(".")[-1]
-        if table in referenced:
-            srid = layer.get("srid")
-            if srid and int(srid) != 4326:
-                layer_srid = int(srid)
-                break
-
-    if not layer_srid:
-        return sql
-
-    envelope_re = re.compile(
-        r'ST_MakeEnvelope\(\s*[-\d.]+\s*,\s*[-\d.]+\s*,\s*[-\d.]+\s*,\s*[-\d.]+\s*,\s*4326\s*\)',
-        re.IGNORECASE,
-    )
-
-    def maybe_wrap(m):
-        # No envolver si ya está dentro de ST_Transform(
-        before = sql[: m.start()]
-        if re.search(r'ST_Transform\s*\(\s*$', before, re.IGNORECASE):
-            return m.group(0)
-        return f"ST_Transform({m.group(0)}, {layer_srid})"
-
-    return envelope_re.sub(maybe_wrap, sql)
-
-
 def _apply_feedback_to_episode(run, rating: int) -> None:
     """
     Actualiza Episode.success con la valoración del usuario y recalcula
@@ -218,102 +175,35 @@ class RunViewSet(viewsets.ModelViewSet):
     def geojson(self, request, pk=None):
         """
         GET /api/runs/{id}/geojson/
-        Ejecuta final_sql del run y devuelve un GeoJSON FeatureCollection.
-        Requiere que el run tenga final_sql no vacío.
+        FeatureCollection con lo que el run resalta en el mapa.
+
+        La consulta la construye el backend a partir de la selección del run
+        (capa + ids); no se ejecuta SQL escrito por el LLM. Un run sin nada
+        que resaltar devuelve una colección vacía.
         """
-        import logging
         from django.conf import settings as dj_settings
         from agents_gis.context import set_agent_context, _current_agent
-        from agents_gis.service import get_gis_schema, readonly_gis_cursor
-        from .sql_guard import allowed_sql_tables, layers_for_sql, validate_sql
+        from .map_selection import selection_for_run, selection_to_features
 
         run = self.get_object()
-
-        if not run.final_sql:
-            return Response(
-                {"error": "Este run no tiene final_sql disponible."},
-                status=400,
-            )
-
-        limit = int(getattr(dj_settings, "AGENTS_FINAL_GEOJSON_LIMIT", 100))
-
-        # Sustituir el placeholder :limit por el valor real
-        sql = run.final_sql.replace(":limit", str(limit))
-
-        catalog = list(run.agent.gis_layers_catalog or [])
+        limit = int(getattr(dj_settings, "AGENTS_FINAL_GEOJSON_LIMIT", 500))
+        selection = selection_for_run(run)
 
         # Contexto GIS del agente: conexión y esquema propios
         _ctx_token = set_agent_context(run.agent)
         try:
-            # Validar de nuevo contra el catálogo ACTUAL del agente: el SQL lo
-            # escribió el LLM y el catálogo puede haber cambiado desde el run.
-            default_schema = get_gis_schema()
-            allowed_tables = allowed_sql_tables(catalog, default_schema)
-            if not allowed_tables:
-                return Response(
-                    {"error": "El agente no tiene catálogo de capas."}, status=400
-                )
-            try:
-                sql = validate_sql(sql, allowed_tables=allowed_tables)
-            except ValueError as exc:
-                return Response({"error": f"SQL no válido: {exc}"}, status=400)
-
-            # Corregir SRID: si la capa tiene SRID ≠ 4326, envolver ST_MakeEnvelope(...,4326)
-            # desnudos en ST_Transform para evitar 0 resultados por incompatibilidad de SRID
-            sql = _fix_envelope_srid(sql, catalog)
-
-            # Límite duro: se envuelve la consulta en vez de confiar en su LIMIT
-            sql = f"SELECT * FROM ({sql}) AS _final_sql LIMIT {limit}"
-
-            try:
-                layers = layers_for_sql(run.final_sql, catalog, default_schema)
-                # Transacción READ ONLY + statement_timeout: segunda barrera
-                with readonly_gis_cursor(*layers) as cur:
-                    cur.execute(sql)
-                    cols = [desc[0] for desc in cur.description]
-                    rows = cur.fetchall()
-            except Exception:
-                logging.getLogger(__name__).exception(
-                    "Error ejecutando final_sql del run %s", run.pk
-                )
-                return Response(
-                    {"error": "No se pudo ejecutar la consulta del resultado."},
-                    status=500,
-                )
+            features, truncated = selection_to_features(
+                selection, list(run.agent.gis_layers_catalog or []), limit
+            )
         finally:
             _current_agent.reset(_ctx_token)
-
-        features = []
-        for row in rows:
-            row_dict = dict(zip(cols, row))
-            geom_geojson = row_dict.pop("geom_geojson", None)
-            if not geom_geojson:
-                continue
-            import json as _json
-            try:
-                geometry = _json.loads(geom_geojson) if isinstance(geom_geojson, str) else geom_geojson
-            except Exception:
-                continue
-            # Serializar valores no-JSON-nativos
-            props = {}
-            for k, v in row_dict.items():
-                if hasattr(v, "__float__") and not isinstance(v, (int, float, bool)):
-                    props[k] = float(v)
-                elif v is None or isinstance(v, (str, int, float, bool)):
-                    props[k] = v
-                else:
-                    props[k] = str(v)
-            features.append({
-                "type": "Feature",
-                "geometry": geometry,
-                "properties": props,
-            })
 
         return Response({
             "type": "FeatureCollection",
             "features": features,
             "run_id": run.pk,
             "total": len(features),
+            "truncated": truncated,
         })
 
     @action(detail=True, methods=["post"])

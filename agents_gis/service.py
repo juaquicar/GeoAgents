@@ -250,10 +250,9 @@ def readonly_gis_cursor(*layer_cfgs):
     """
     Cursor dentro de una transacción READ ONLY con statement_timeout.
 
-    Es la única vía para ejecutar SQL que no hemos construido nosotros
-    (final_sql del LLM): aunque el validador falle, PostgreSQL rechaza
-    cualquier escritura y corta las consultas largas. Funciona también sobre
-    el alias de settings, donde no hay límites de sesión.
+    PostgreSQL rechaza cualquier escritura y corta las consultas largas.
+    Funciona también sobre el alias de settings, donde no hay límites de
+    sesión.
     """
     conn = get_gis_connection(*layer_cfgs)
     with transaction.atomic(using=conn.alias):
