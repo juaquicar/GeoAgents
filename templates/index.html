@@ -199,7 +199,7 @@
                 <span class="w-2 h-2 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:150ms"></span>
                 <span class="w-2 h-2 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:300ms"></span>
               </div>
-              <span class="text-xs text-slate-400">Procesando…</span>
+              <span class="text-xs text-slate-400" x-text="chat.progressText || 'Procesando…'"></span>
             </div>
           </div>
         </div>
@@ -320,7 +320,7 @@
               </div>
               <span :class="statusClass(runs.selected.status)" class="text-xs px-2 py-1 rounded-full" x-text="runs.selected.status"></span>
               <div class="ml-auto flex gap-2">
-                <button @click="executeRun(runs.selected.id)" x-show="runs.selected.status === 'pending'"
+                <button @click="executeRun(runs.selected.id)" x-show="runs.selected.status === 'queued'"
                   class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3 py-1.5 rounded-lg">▶ Ejecutar</button>
                 <button @click="showRunOnMap(runs.selected)"
                   class="bg-indigo-700 hover:bg-indigo-600 text-xs px-3 py-1.5 rounded-lg"
@@ -997,7 +997,7 @@ function app() {
     page: 'chat',
 
     chat: {
-      agentId: '', input: '', messages: [], thinking: false, currentRunId: null,
+      agentId: '', input: '', messages: [], thinking: false, progressText: '', currentRunId: null,
       mapContext: { zoom: 16, bbox: { west: -3.71, south: 40.41, east: -3.70, north: 40.42 } },
     },
 
@@ -1344,7 +1344,7 @@ function app() {
       const goal = this.chat.input.trim();
       if (!goal || !this.chat.agentId || this.chat.thinking) return;
       this.chat.messages.push({ role:'user', content:goal });
-      this.chat.input = ''; this.chat.thinking = true;
+      this.chat.input = ''; this.chat.thinking = true; this.chat.progressText = 'Planificando…';
       this.scrollChat();
 
       try {
@@ -1359,13 +1359,16 @@ function app() {
         }
         const runId = create.data.id;
         this.chat.currentRunId = runId;
-        const exec = await this.api('POST', `/api/runs/${runId}/execute/`);
+        const exec = await this._executeRunLive(runId, step => {
+          this.chat.progressText = this._progressLabel(step); this.scrollChat();
+        });
         if (!exec.ok) {
           this.chat.messages.push({ role:'agent', content:`Error al ejecutar: ${JSON.stringify(exec.data)}` });
           return;
         }
         const run = exec.data;
-        const answer = run.final_text || run.output_json?.final_text || run.output_json?.answer || run.output_json?.summary || '(Sin respuesta del agente)';
+        const answer = run.final_text || run.output_json?.final_text || run.output_json?.answer || run.output_json?.summary
+          || (run.status === 'failed' ? `El run falló: ${run.error || 'error desconocido'}` : '(Sin respuesta del agente)');
         const stepsResp = await this.api('GET', `/api/runs/${runId}/steps/`);
         const steps = stepsResp.ok ? (stepsResp.data?.results || stepsResp.data || []) : [];
         // Lo que se resalta lo decide el backend (capa + ids de los resultados).
@@ -1378,7 +1381,7 @@ function app() {
       } catch(e) {
         this.chat.messages.push({ role:'agent', content:`Error: ${e.message}` });
       } finally {
-        this.chat.thinking = false; this.scrollChat();
+        this.chat.thinking = false; this.chat.progressText = ''; this.scrollChat();
       }
     },
 
@@ -1460,8 +1463,43 @@ function app() {
       const rd = await this.api('GET', `/api/runs/${run.id}/`);
       if (rd.ok) this.runs.selected = rd.data;
     },
+    // Lanza el run en segundo plano y sondea su avance hasta que termina.
+    // Devuelve la respuesta de GET /api/runs/{id}/ (o la del error).
+    async _executeRunLive(runId, onStep) {
+      const start = await this.api('POST', `/api/runs/${runId}/execute/?async=true`);
+      if (!start.ok) return start;
+      let after = 0, failures = 0;
+      for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const p = await this.api('GET', `/api/runs/${runId}/progress/?after=${after}`);
+        if (!p.ok) {
+          if (++failures >= 5) return p;
+          continue;
+        }
+        failures = 0;
+        after = p.data.last_idx;
+        if (onStep) (p.data.steps || []).forEach(onStep);
+        if (p.data.done) break;
+      }
+      return await this.api('GET', `/api/runs/${runId}/`);
+    },
+    // Texto del indicador de progreso tras registrarse un paso.
+    _progressLabel(step) {
+      const ms = step.latency_ms ? ` (${step.latency_ms} ms)` : '';
+      if (step.kind === 'tool') {
+        const mark = step.reused ? '↺' : (step.ok ? '✓' : '✗');
+        return `${mark} ${step.name}${ms} · siguiente paso…`;
+      }
+      if (step.name === 'run.start') return 'Planificando…';
+      if (step.name === 'llm.plan') return `Plan listo${ms} · ejecutando herramientas…`;
+      if (step.name === 'llm.replan.request') return 'Un paso falló · replanificando…';
+      if (step.name === 'llm.replan') return `Nuevo plan${ms} · ejecutando herramientas…`;
+      if (step.name === 'llm.synthesize') return 'Respuesta redactada · preparando el mapa…';
+      if (step.kind === 'error') return 'El run terminó con error';
+      return this.chat.progressText || 'Procesando…';
+    },
     async executeRun(id) {
-      const r = await this.api('POST', `/api/runs/${id}/execute/`);
+      const r = await this._executeRunLive(id);
       if (r.ok) { await this.selectRun(r.data); this.showToast('Run ejecutado'); }
       else this.showToast('Error al ejecutar run','error');
     },

@@ -49,11 +49,11 @@ Cada caso se valida con este flujo:
 Endpoints:
 
 ```text
-POST /api/agents/runs/
-POST /api/agents/runs/{id}/execute/
-GET  /api/agents/runs/{id}/
-GET  /api/agents/runs/{id}/trace/
-GET  /api/agents/runs/{id}/steps/
+POST /api/runs/
+POST /api/runs/{id}/execute/
+GET  /api/runs/{id}/
+GET  /api/runs/{id}/trace/
+GET  /api/runs/{id}/steps/
 ```
 
 ---
@@ -151,7 +151,7 @@ No hace falta exigir igualdad exacta, pero sí:
 Consultar:
 
 ```text
-GET /api/agents/runs/{id}/trace/
+GET /api/runs/{id}/trace/
 ```
 
 Validaciones mínimas:
@@ -504,7 +504,7 @@ Comprobar que:
 ## Crear run
 
 ```bash
-curl -X POST http://localhost:8000/api/agents/runs/ \
+curl -X POST http://localhost:8000/api/runs/ \
   -H "Authorization: Token TU_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/01_simple_layer_query.json
@@ -513,21 +513,21 @@ curl -X POST http://localhost:8000/api/agents/runs/ \
 ## Ejecutar run
 
 ```bash
-curl -X POST http://localhost:8000/api/agents/runs/42/execute/ \
+curl -X POST http://localhost:8000/api/runs/42/execute/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 
 ## Consultar trace
 
 ```bash
-curl http://localhost:8000/api/agents/runs/42/trace/ \
+curl http://localhost:8000/api/runs/42/trace/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 
 ## Consultar steps
 
 ```bash
-curl http://localhost:8000/api/agents/runs/42/steps/ \
+curl http://localhost:8000/api/runs/42/steps/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 

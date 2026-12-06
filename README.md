@@ -416,7 +416,8 @@ POST /api/token/                      obtain a token
 
 GET  /api/agents/                     agents you own
 POST /api/runs/                       create a run
-POST /api/runs/{id}/execute/          execute it
+POST /api/runs/{id}/execute/          execute it (add ?async=true to run in the background)
+GET  /api/runs/{id}/progress/         status and new steps while it runs
 GET  /api/runs/{id}/                  result
 GET  /api/runs/{id}/steps/            step log
 GET  /api/runs/{id}/trace/            full trace
@@ -622,7 +623,7 @@ docs/manual_regression.md
 
 Next steps under consideration:
 
-* asynchronous runs with live step streaming
+* external job queue for long runs and multi-process deployments
 * native tool calling with structured outputs
 * semantic memory for plan hints (embeddings)
 * automated planner evaluation suite

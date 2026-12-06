@@ -327,7 +327,7 @@ Si el escenario de refutación ocurre correctamente, deberías ver:
 Ejemplo:
 
 ```bash
-curl -X POST http://localhost:8000/api/agents/runs/ \
+curl -X POST http://localhost:8000/api/runs/ \
   -H "Authorization: Token TU_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/01_simple_layer_query.json
@@ -336,21 +336,21 @@ curl -X POST http://localhost:8000/api/agents/runs/ \
 ## 2. Ejecutar run
 
 ```bash
-curl -X POST http://localhost:8000/api/agents/runs/42/execute/ \
+curl -X POST http://localhost:8000/api/runs/42/execute/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 
 ## 3. Consultar trace
 
 ```bash
-curl http://localhost:8000/api/agents/runs/42/trace/ \
+curl http://localhost:8000/api/runs/42/trace/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 
 ## 4. Consultar steps persistidos
 
 ```bash
-curl http://localhost:8000/api/agents/runs/42/steps/ \
+curl http://localhost:8000/api/runs/42/steps/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 

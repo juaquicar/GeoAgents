@@ -255,6 +255,11 @@ AGENTS_MAX_PLANNER_TOOL_STEPS = int(
 AGENTS_FINAL_GEOJSON_LIMIT = int(
     os.getenv("AGENTS_FINAL_GEOJSON_LIMIT", "500")
 )
+# Runs en segundo plano (POST /api/runs/{id}/execute/?async=true): cuántos
+# pueden correr a la vez en este proceso, y a partir de cuántos segundos un run
+# que sigue en "running" se da por colgado y se puede volver a lanzar.
+AGENTS_ASYNC_MAX_RUNS = int(os.getenv("AGENTS_ASYNC_MAX_RUNS", "4"))
+AGENTS_RUN_STALE_AFTER_S = int(os.getenv("AGENTS_RUN_STALE_AFTER_S", "900"))
 AGENTS_SYNTHESIZER_TIMEOUT_SECONDS = float(
     os.getenv("AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", "120")
 )

@@ -59,10 +59,10 @@ participant Tools
 participant Verify
 participant Synthesizer
 
-User->>API: POST /api/agents/runs/
+User->>API: POST /api/runs/
 API-->>User: Run queued
 
-User->>API: POST /api/agents/runs/{id}/execute/
+User->>API: POST /api/runs/{id}/execute/
 API->>Runner: execute_run(run)
 
 Runner->>Planner: plan_run(goal, map_context)

@@ -352,7 +352,7 @@ Este modo es útil para:
 ## Crear run
 
 ```bash id="bex1pb"
-curl -X POST http://localhost:8000/api/agents/runs/ \
+curl -X POST http://localhost:8000/api/runs/ \
   -H "Authorization: Token TU_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -375,21 +375,21 @@ curl -X POST http://localhost:8000/api/agents/runs/ \
 ## Ejecutar run
 
 ```bash id="hb7frt"
-curl -X POST http://localhost:8000/api/agents/runs/42/execute/ \
+curl -X POST http://localhost:8000/api/runs/42/execute/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 
 ## Consultar trace
 
 ```bash id="s07c0c"
-curl http://localhost:8000/api/agents/runs/42/trace/ \
+curl http://localhost:8000/api/runs/42/trace/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 
 ## Consultar steps
 
 ```bash id="7puctk"
-curl http://localhost:8000/api/agents/runs/42/steps/ \
+curl http://localhost:8000/api/runs/42/steps/ \
   -H "Authorization: Token TU_TOKEN"
 ```
 

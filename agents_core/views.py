@@ -14,6 +14,10 @@ from .access import can_manage_agent, visible_agents
 from .runner import execute_run
 
 
+def _truthy(value) -> bool:
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
 def _apply_feedback_to_episode(run, rating: int) -> None:
     """
     Actualiza Episode.success con la valoración del usuario y recalcula
@@ -156,9 +160,74 @@ class RunViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def execute(self, request, pk=None):
+        """
+        POST /api/runs/{id}/execute/
+        Ejecuta el run y devuelve el resultado al terminar.
+
+        Con `?async=true` (o `{"async": true}` en el cuerpo) responde 202 al
+        momento y el run corre en segundo plano; el avance se consulta en
+        `GET /api/runs/{id}/progress/`.
+        """
+        from .background import ALREADY_RUNNING, BUSY, claim_run, start_background_run
+
         run = self.get_object()
+        already = Response({"error": "El run ya se está ejecutando."}, status=409)
+
+        if _truthy(request.query_params.get("async", request.data.get("async"))):
+            outcome = start_background_run(run)
+            if outcome == BUSY:
+                return Response(
+                    {"error": "Hay demasiados runs en ejecución. Inténtalo en unos segundos."},
+                    status=429,
+                )
+            if outcome == ALREADY_RUNNING:
+                return already
+            return Response(RunSerializer(run).data, status=202)
+
+        if not claim_run(run):
+            return already
         run = execute_run(run)
         return Response(RunSerializer(run).data)
+
+    @action(detail=True, methods=["get"])
+    def progress(self, request, pk=None):
+        """
+        GET /api/runs/{id}/progress/?after=<idx>
+        Estado del run y los pasos registrados después de `after`, sin sus
+        entradas ni salidas (para eso está `/steps/`). Pensado para sondear
+        mientras el run corre en segundo plano.
+        """
+        run = self.get_object()
+        try:
+            after = max(0, int(request.query_params.get("after", 0)))
+        except (TypeError, ValueError):
+            after = 0
+
+        steps = []
+        qs = RunStep.objects.filter(run=run, idx__gt=after).order_by("idx")
+        for step in qs.only("idx", "kind", "name", "latency_ms", "error", "output_json", "created_at"):
+            output = step.output_json if isinstance(step.output_json, dict) else {}
+            steps.append({
+                "idx": step.idx,
+                "kind": step.kind,
+                "name": step.name,
+                "ok": bool(output.get("ok", True)) and not step.error,
+                "reused": bool(output.get("reused")),
+                "latency_ms": step.latency_ms,
+                "error": step.error,
+                "created_at": step.created_at,
+            })
+
+        done = run.status in ("succeeded", "failed")
+        return Response({
+            "id": run.pk,
+            "status": run.status,
+            "done": done,
+            "error": run.error,
+            "final_text": run.final_text if done else "",
+            "last_idx": steps[-1]["idx"] if steps else after,
+            "steps": steps,
+        })
 
     @action(detail=True, methods=["get"])
     def steps(self, request, pk=None):

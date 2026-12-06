@@ -80,15 +80,15 @@ Con el router actual, los recursos publicados son:
 
 ```text
 /api/agents/agents/
-/api/agents/runs/
+/api/runs/
 ```
 
 Endpoints derivados relevantes:
 
 ```text
-/api/agents/runs/{id}/execute/
-/api/agents/runs/{id}/steps/
-/api/agents/runs/{id}/trace/
+/api/runs/{id}/execute/
+/api/runs/{id}/steps/
+/api/runs/{id}/trace/
 ```
 
 ---
@@ -265,7 +265,7 @@ GET /api/agents/agents/{id}/
 Crea el registro de ejecución. No ejecuta todavía el agente.
 
 ```http
-POST /api/agents/runs/
+POST /api/runs/
 ```
 
 ### Request
@@ -373,7 +373,7 @@ El campo `session_id` es opcional. Si se omite, el run es independiente (sin his
 ## 4) Listar runs del usuario autenticado
 
 ```http
-GET /api/agents/runs/
+GET /api/runs/
 ```
 
 Este endpoint devuelve únicamente los runs del usuario autenticado.
@@ -389,11 +389,11 @@ También soporta filtros de memoria persistida. Los más útiles son:
 Ejemplos:
 
 ```http
-GET /api/agents/runs/?verification_status=refuted
-GET /api/agents/runs/?tool=spatial.network_trace
-GET /api/agents/runs/?domain=network
-GET /api/agents/runs/?analysis_type=network_trace
-GET /api/agents/runs/?layer=demo_lines
+GET /api/runs/?verification_status=refuted
+GET /api/runs/?tool=spatial.network_trace
+GET /api/runs/?domain=network
+GET /api/runs/?analysis_type=network_trace
+GET /api/runs/?layer=demo_lines
 ```
 
 ### Response
@@ -487,7 +487,7 @@ GET /api/agents/runs/?layer=demo_lines
 ## 5) Obtener un run
 
 ```http
-GET /api/agents/runs/{id}/
+GET /api/runs/{id}/
 ```
 
 Devuelve el run serializado con resultado final, verificaciones, planes, outputs ejecutados, memoria persistida y episodio derivado.
@@ -683,12 +683,47 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
 Lanza la ejecución del run ya creado.
 
 ```http
-POST /api/agents/runs/{id}/execute/
+POST /api/runs/{id}/execute/
 ```
+
+Si el run ya se está ejecutando responde `409`. Un run que lleva más de `AGENTS_RUN_STALE_AFTER_S` segundos (900) en `running` se da por colgado y se puede volver a lanzar.
+
+### En segundo plano
+
+```http
+POST /api/runs/{id}/execute/?async=true
+```
+
+Responde `202` al momento con el run en `running` y lo ejecuta en un hilo del proceso. También vale `{"async": true}` en el cuerpo. Con `AGENTS_ASYNC_MAX_RUNS` (4) runs ya en marcha responde `429`.
+
+El avance se sondea con:
+
+```http
+GET /api/runs/{id}/progress/?after=<idx>
+```
+
+```json
+{
+  "id": 42,
+  "status": "running",
+  "done": false,
+  "error": "",
+  "final_text": "",
+  "last_idx": 3,
+  "steps": [
+    {"idx": 2, "kind": "llm", "name": "llm.plan", "ok": true, "reused": false, "latency_ms": 1840, "error": "", "created_at": "..."},
+    {"idx": 3, "kind": "tool", "name": "spatial.nearby", "ok": true, "reused": false, "latency_ms": 35, "error": "", "created_at": "..."}
+  ]
+}
+```
+
+- `steps` trae solo los pasos con `idx` mayor que `after`, sin entradas ni salidas (para eso está `/steps/`). Pasa el `last_idx` recibido como `after` en la siguiente llamada.
+- Los pasos se registran al terminar cada uno. Con `done: true` el run ha acabado: `final_text` va relleno y el resultado completo está en `GET /api/runs/{id}/`.
+- Los hilos mueren con el proceso: tras un reinicio el run se queda en `running` hasta que caduca y se relanza. Para cargas largas o varios workers hace falta una cola externa.
 
 ### Response
 
-Devuelve el mismo serializer enriquecido del run, ya actualizado tras la ejecución.
+Sin `async`, devuelve el mismo serializer enriquecido del run, ya actualizado tras la ejecución.
 
 Ejemplo resumido de caso verificado:
 
@@ -925,7 +960,7 @@ Ejemplo resumido de caso refutado con replan registrado:
 ## 7) Obtener pasos persistidos de un run
 
 ```http
-GET /api/agents/runs/{id}/steps/
+GET /api/runs/{id}/steps/
 ```
 
 Devuelve los `RunStep` guardados en base de datos.
@@ -985,7 +1020,7 @@ Devuelve los `RunStep` guardados en base de datos.
 ## 8) Obtener trace completo de un run
 
 ```http
-GET /api/agents/runs/{id}/trace/
+GET /api/runs/{id}/trace/
 ```
 
 Este endpoint es el más útil para debugging, observabilidad e integración avanzada.
@@ -1167,7 +1202,7 @@ GeoAgents soporta conversaciones multi-turno mediante el campo `session_id` en e
 **Turno 1** — exploración general:
 
 ```json
-POST /api/agents/runs/
+POST /api/runs/
 {
   "agent": 1,
   "session_id": "conv-usuario-42",
@@ -1187,7 +1222,7 @@ Tras ejecutar, `final_text` devuelve algo como:
 **Turno 2** — pregunta de seguimiento en la misma sesión:
 
 ```json
-POST /api/agents/runs/
+POST /api/runs/
 {
   "agent": 1,
   "session_id": "conv-usuario-42",
@@ -1417,7 +1452,7 @@ Las operaciones sobre runs ajenos deben responder `404`.
 # Ejemplo de integración en JavaScript
 
 ```javascript
-const createRes = await fetch("/api/agents/runs/", {
+const createRes = await fetch("/api/runs/", {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
@@ -1443,14 +1478,14 @@ const createRes = await fetch("/api/agents/runs/", {
 
 const run = await createRes.json();
 
-await fetch(`/api/agents/runs/${run.id}/execute/`, {
+await fetch(`/api/runs/${run.id}/execute/`, {
   method: "POST",
   headers: {
     "Authorization": "Token TU_TOKEN"
   }
 });
 
-const traceRes = await fetch(`/api/agents/runs/${run.id}/trace/`, {
+const traceRes = await fetch(`/api/runs/${run.id}/trace/`, {
   headers: {
     "Authorization": "Token TU_TOKEN"
   }

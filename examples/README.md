@@ -31,14 +31,14 @@ Objetivo:
 
 ## Flujo recomendado
 
-1. Crear run con `POST /api/agents/runs/`
-2. Ejecutar run con `POST /api/agents/runs/{id}/execute/`
-3. Inspeccionar `GET /api/agents/runs/{id}/trace/`
+1. Crear run con `POST /api/runs/`
+2. Ejecutar run con `POST /api/runs/{id}/execute/`
+3. Inspeccionar `GET /api/runs/{id}/trace/`
 
 ## Ejemplo curl
 
 ```bash
-curl -X POST http://localhost:8000/api/agents/runs/ \
+curl -X POST http://localhost:8000/api/runs/ \
   -H "Authorization: Token TU_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/01_simple_layer_query.json

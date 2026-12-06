@@ -6,6 +6,8 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* Background runs: `POST /api/runs/{id}/execute/?async=true` returns `202` and runs in a thread;
+  `GET /api/runs/{id}/progress/?after=<idx>` reports status and new steps. The viewer uses it to show live progress.
 * Vector tile (MVT) endpoints and a MapLibre style bridge; the map viewer draws agent layers from tiles.
 * Agent ownership (`Agent.owner`): only the owner or staff can use or edit an agent.
 * `llm_usage` in run results: token usage and latency per LLM stage.
@@ -15,6 +17,7 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* Executing a run that is already running returns `409` instead of running it twice.
 * The LLM no longer writes SQL. What a run highlights on the map is a selection (layer + feature ids + role)
   taken from the tool results and stored in `output_json.map_selection`; `GET /api/runs/{id}/geojson/` builds
   the query from the agent's layer catalog. It also works for runs created before this change.
