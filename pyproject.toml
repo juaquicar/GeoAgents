@@ -1,7 +1,56 @@
 [project]
 name = "geoagents"
 version = "0.1.0"
-
+description = "Open-source framework for building AI agents that plan, execute and verify geospatial (GIS) analysis on PostGIS."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
-  { name="Juan Manuel Quijada", email="quijada.jm@gmail.com" }
+  { name = "Juan Manuel Quijada", email = "quijada.jm@gmail.com" },
 ]
+maintainers = [
+  { name = "Juan Manuel Quijada", email = "quijada.jm@gmail.com" },
+]
+keywords = [
+  "gis",
+  "geospatial",
+  "postgis",
+  "ai-agents",
+  "llm",
+  "spatial-analysis",
+  "django",
+  "maplibre",
+  "vector-tiles",
+  "digital-twin",
+  "telecom",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: Django",
+  "Framework :: Django :: 6.0",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: GIS",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Dependencias directas. requirements.txt fija las versiones exactas que usa CI.
+dependencies = [
+  "Django>=6.0,<6.1",
+  "djangorestframework>=3.16",
+  "networkx>=3.6",
+  # 3.x sin probar contra la API real (los tests mockean el LLM).
+  "openai>=2.26,<3",
+  "psycopg2-binary>=2.9",
+  "python-dotenv>=1.2",
+]
+
+[project.urls]
+Homepage = "https://github.com/juaquicar/GeoAgents"
+Repository = "https://github.com/juaquicar/GeoAgents"
+Documentation = "https://github.com/juaquicar/GeoAgents/tree/main/docs"
+Issues = "https://github.com/juaquicar/GeoAgents/issues"
+Changelog = "https://github.com/juaquicar/GeoAgents/blob/main/CHANGELOG.md"

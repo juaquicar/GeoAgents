@@ -1,28 +1,30 @@
 # GeoAgents
 
-[![Python](https://img.shields.io/badge/python-3.12+-blue.svg)]()
-[![Django](https://img.shields.io/badge/django-4.x-green.svg)]()
-[![PostGIS](https://img.shields.io/badge/postgis-enabled-orange.svg)]()
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)]()
+[![CI](https://github.com/juaquicar/GeoAgents/actions/workflows/django.yml/badge.svg)](https://github.com/juaquicar/GeoAgents/actions/workflows/django.yml)
+[![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
+[![Django](https://img.shields.io/badge/django-6.0-green.svg)](https://www.djangoproject.com/)
+[![PostGIS](https://img.shields.io/badge/postgis-required-orange.svg)](https://postgis.net/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**GeoAgents** is an open-source framework for building **AI agents specialized in geospatial analysis (GIS)**.
+**GeoAgents** is an open-source framework for building **AI agents that do real geospatial analysis (GIS)** on top of PostGIS.
 
-It is designed to let AI agents:
+You ask a spatial question in natural language. An LLM plans the analysis, deterministic PostGIS tools run it, every step is checked against explicit success criteria, and the answer comes back with the evidence and a full execution trace.
 
-* understand spatial questions
-* select GIS tools automatically
-* execute spatial analysis
-* verify hypotheses about the results
-* generate natural language explanations
-* expose a full execution trace through API
+```text
+plan -> execute -> verify -> optional replan -> synthesize
+```
 
-GeoAgents is oriented to:
+## Highlights
 
-* GIS applications
-* geospatial platforms
-* telecom infrastructure analysis
-* digital twins
-* spatial intelligence systems
+* **25 spatial tools** on PostGIS: queries, buffers, overlays, spatial joins, clustering, Voronoi, topology checks, network routing and service areas.
+* **Multi-step plans** where one step consumes the output of another (`$step:s1.data...`), with independent steps running in parallel.
+* **Verification and replanning**: each step can carry a hypothesis and success criteria; a failed or refuted step triggers a new plan that reuses what already succeeded.
+* **Bring your own database**: each agent connects to one or more PostGIS databases and gets its layer catalog by introspection.
+* **Built-in map viewer** (MapLibre GL) fed by server-rendered vector tiles (MVT), with results highlighted on the map.
+* **Safe by default**: read-only GIS sessions, statement timeouts, a whitelist validator for LLM-generated SQL, per-agent ownership and masked credentials.
+* **Full trace through a REST API**: plans, tool calls, timings, LLM token usage and verification results for every run.
+
+GeoAgents is aimed at GIS applications, geospatial platforms, telecom and utility network analysis, digital twins and spatial intelligence systems.
 
 ---
 
@@ -39,8 +41,11 @@ GeoAgents is oriented to:
   * [Layer Catalog](#layer-catalog)
   * [Runs, Verification and Trace](#runs-verification-and-trace)
 * [Installation](#installation)
+* [Configuration](#configuration)
 * [Quick Start](#quick-start)
 * [API](#api)
+* [Map Viewer](#map-viewer)
+* [Security](#security)
 * [Official Examples and Manual Regression](#official-examples-and-manual-regression)
 * [Testing](#testing)
 * [Documentation](#documentation)
@@ -201,16 +206,18 @@ docs/agents.md
 
 GeoAgents uses **GIS tools** to perform deterministic spatial operations.
 
-Current core tools include:
+Available tools:
 
-```text
-spatial.summary
-spatial.query_layer
-spatial.nearby
-spatial.intersects
-spatial.context_pack
-spatial.network_trace
-```
+| Area | Tools |
+| --- | --- |
+| Query and context | `spatial.query_layer`, `spatial.summary`, `spatial.context_pack`, `spatial.aggregate`, `spatial.measure` |
+| Proximity | `spatial.nearby`, `spatial.within_distance`, `spatial.nearest_neighbor`, `spatial.buffer` |
+| Relations between layers | `spatial.intersects`, `spatial.spatial_join`, `spatial.count_within`, `spatial.overlay`, `spatial.clip`, `spatial.difference` |
+| Geometry processing | `spatial.centroid`, `spatial.convex_hull`, `spatial.dissolve`, `spatial.voronoi` |
+| Statistics and patterns | `spatial.grid_stats`, `spatial.cluster_dbscan`, `spatial.topology_check` |
+| Networks | `spatial.network_trace`, `spatial.route_cost`, `spatial.network_service_area` |
+
+All GIS tools are read-only.
 
 Tools can participate in:
 
@@ -302,37 +309,43 @@ docs/api.md
 
 ## Installation
 
-Clone the repository:
+Requirements: Python 3.12+, PostgreSQL with PostGIS, GDAL/GEOS, and an OpenAI API key to run agents (tests do not need one).
 
 ```bash
 git clone https://github.com/juaquicar/GeoAgents.git
 cd GeoAgents
-```
 
-Create a virtual environment:
-
-```bash
 python -m venv .venv
 source .venv/bin/activate
-```
+pip install -r requirements.txt      # or: uv sync
 
-Install dependencies:
+cp .env.example .env                 # then set OPENAI_API_KEY
+docker compose up -d                 # PostGIS on localhost:5433
 
-```bash
-pip install -r requirements.txt
-```
-
-Run migrations:
-
-```bash
 python manage.py migrate
-```
-
-Start the server:
-
-```bash
+python manage.py createsuperuser
+python scripts/bootstrap_geoagents_db.py   # optional: demo layers and a demo agent
 python manage.py runserver
 ```
+
+Open `http://127.0.0.1:8000/` for the chat and map viewer.
+
+---
+
+## Configuration
+
+Settings are read from `.env` (see [`.env.example`](.env.example) for the full list).
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY`, `AGENTS_DEFAULT_LLM_MODEL` | LLM used by the planner and the synthesizer |
+| `DJANGO_DEBUG` | `true` for local development |
+| `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | Required when `DJANGO_DEBUG` is not `true` |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | GeoAgents own database |
+| `AGENTS_GIS_STATEMENT_TIMEOUT_MS` | Per-statement limit for GIS queries (default 30 s) |
+| `GIS_MVT_MIN_ZOOM`, `GIS_MVT_TILE_MAX_FEATURES` | Vector tile limits for the map viewer |
+
+To analyze your own data, add a PostGIS connection to an agent and inspect it to build the layer catalog. See [`docs/inspect_remote_gis.md`](docs/inspect_remote_gis.md).
 
 ---
 
@@ -396,43 +409,50 @@ docs/usage.md
 
 ## API
 
-GeoAgents exposes a REST API around:
-
-* agents
-* runs
-* execution
-* steps
-* trace
-
-Current base routes:
+All endpoints require token authentication (`Authorization: Token <key>`).
 
 ```text
-/api/agents/agents/
-/api/agents/runs/
+POST /api/token/                      obtain a token
+
+GET  /api/agents/                     agents you own
+POST /api/runs/                       create a run
+POST /api/runs/{id}/execute/          execute it
+GET  /api/runs/{id}/                  result
+GET  /api/runs/{id}/steps/            step log
+GET  /api/runs/{id}/trace/            full trace
+GET  /api/runs/{id}/geojson/          result features for the map
+
+GET  /api/tools/                      tool catalog
+GET  /api/gis/layers/                 layers of an agent
+GET  /api/gis/tiles/{agent}/{layer}/{z}/{x}/{y}.mvt
 ```
 
-Typical flow:
+Full reference: [`docs/api.md`](docs/api.md)
 
-1. create a run
-2. execute the run
-3. inspect the run
-4. inspect the trace
+---
 
-Example endpoints:
+## Map Viewer
 
-```text
-POST /api/agents/runs/
-POST /api/agents/runs/{id}/execute/
-GET  /api/agents/runs/{id}/
-GET  /api/agents/runs/{id}/steps/
-GET  /api/agents/runs/{id}/trace/
-```
+The bundled frontend (`/`) is a chat plus a MapLibre GL map:
 
-Full API documentation:
+* agent layers are drawn from vector tiles rendered by PostGIS (`ST_AsMVT`), so large layers stay usable
+* the current map extent is sent as context with each question
+* features in the answer are highlighted on the map
+* click a feature to identify it
 
-```text
-docs/api.md
-```
+---
+
+## Security
+
+GeoAgents runs LLM-planned work against your databases, so the defaults are restrictive:
+
+* GIS connections open read-only sessions with a statement timeout
+* SQL written by the LLM is checked against a whitelist of functions and tables, then executed in a `READ ONLY` transaction
+* agents belong to a user; only the owner or staff can use or edit them
+* database passwords are never returned by the API
+* LLM output is sanitized before it is rendered in the browser
+
+To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 ---
 
@@ -476,33 +496,14 @@ examples/canonical_plans.py
 
 ## Testing
 
-Run core tests:
+Tests need a PostGIS database (the `docker compose` one works) and no OpenAI key: the LLM is mocked.
 
 ```bash
-python manage.py test agents_core.tests
+python manage.py test                              # full suite
+python manage.py test tests.test_api_core          # one module
 ```
 
-Run API tests:
-
-```bash
-python manage.py test agents_core.tests_api
-```
-
-Run the full test suite:
-
-```bash
-python manage.py test
-```
-
-GeoAgents now includes tests for:
-
-* planner validation
-* multi-step execution
-* reference resolution
-* verification states
-* replan behavior
-* API contract
-* trace serialization
+The suite covers the REST API, plan validation, multi-step execution, replanning, verification states, the SQL validator, access control, vector tiles and the GIS tools against real PostGIS.
 
 ---
 
@@ -517,6 +518,7 @@ docs/
 ├── architecture.md
 ├── diagrams.md
 ├── examples.md
+├── inspect_remote_gis.md
 ├── manual_regression.md
 ├── tools.md
 └── usage.md
@@ -618,48 +620,22 @@ docs/manual_regression.md
 
 ## Roadmap
 
-Planned and natural next steps include:
+Next steps under consideration:
 
-* persistent run memory
-* episodic memory
-* reusable heuristics
-* execution budgets
-* harder timeouts
-* finer retry policies
-* network-domain expansion
-* advanced spatial analytics
+* asynchronous runs with live step streaming
+* results built from feature ids instead of LLM-written SQL
+* native tool calling with structured outputs
+* semantic memory for plan hints (embeddings)
+* automated planner evaluation suite
+* pgRouting backend for large networks
 
-Examples of planned tools:
-
-* `spatial.route_cost`
-* `spatial.network_service_area`
-* `spatial.cluster`
-* `spatial.visibility`
+See [`CHANGELOG.md`](CHANGELOG.md) for what has already landed.
 
 ---
 
 ## Contributing
 
-Contributions are welcome.
-
-Typical flow:
-
-1. fork the repository
-2. create a feature branch
-
-```bash
-git checkout -b feature/my-feature
-```
-
-3. add tests and documentation
-4. submit a pull request
-
-When contributing, prefer changes that preserve:
-
-* explicit contracts
-* reproducible examples
-* trace clarity
-* deterministic tool behavior where possible
+Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development setup, how to add a tool and what a pull request should include.
 
 ---
 
