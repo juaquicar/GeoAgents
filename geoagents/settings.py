@@ -258,6 +258,12 @@ AGENTS_FINAL_GEOJSON_LIMIT = int(
 AGENTS_SYNTHESIZER_TIMEOUT_SECONDS = float(
     os.getenv("AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", "120")
 )
+AGENTS_OPENAI_TIMEOUT_SECONDS = float(os.getenv("AGENTS_OPENAI_TIMEOUT_SECONDS", "60"))
+# Reintentos del SDK ante errores de red, 429 y 5xx.
+AGENTS_OPENAI_MAX_RETRIES = int(os.getenv("AGENTS_OPENAI_MAX_RETRIES", "2"))
+# Segundos que se reutilizan los tramos de red leídos de la BD entre llamadas
+# a las tools de red con la misma capa y bbox (0 = sin caché).
+AGENTS_GIS_NETWORK_CACHE_TTL_S = float(os.getenv("AGENTS_GIS_NETWORK_CACHE_TTL_S", "30"))
 # OPENAI_API_KEY se comprueba al crear el cliente (agents_llm.client), no al
 # arrancar: migraciones, tests y CI no necesitan la clave.
 

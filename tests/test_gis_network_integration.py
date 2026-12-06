@@ -117,6 +117,9 @@ class NetworkServiceAreaRealIntegrationApiTests(APITestCase):
             super().tearDownClass()
 
     def setUp(self):
+        # Los datos cambian entre tests con la misma capa y bbox.
+        from agents_gis.tools_network_trace import clear_network_rows_cache
+        clear_network_rows_cache()
         User = get_user_model()
         self.user = User.objects.create_user(
             username="real_network_api_user",

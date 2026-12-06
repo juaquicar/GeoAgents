@@ -1409,7 +1409,7 @@ def build_synthesizer_user_prompt(
     if map_context:
         payload["map_context"] = map_context
 
-    return json.dumps(payload, ensure_ascii=False, indent=2)
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def synthesize_run(

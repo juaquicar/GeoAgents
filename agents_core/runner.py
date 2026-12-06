@@ -14,6 +14,7 @@ from .steps import log_step
 
 from agents_tools.base import ToolResult
 from agents_tools.executor import invoke_tool
+from agents_llm.client import collect_llm_usage, summarize_llm_usage
 from agents_llm.planner import plan_run
 from agents_llm.synthesizer import synthesize_run
 from .sql_guard import allowed_sql_tables, validate_sql
@@ -820,7 +821,19 @@ def execute_run(run: Run) -> Run:
 
         goal = (payload.get("goal") or "").strip()
         if goal:
-            plan = plan_run(run, payload)
+            llm_stages: List[Dict[str, Any]] = []
+            llm_calls: List[Dict[str, Any]] = []
+
+            def _llm_stage(stage: str, calls: List[Dict[str, Any]]) -> int:
+                """Anota el consumo de una fase y devuelve su latencia."""
+                summary = summarize_llm_usage(calls)
+                llm_stages.append({"stage": stage, **summary})
+                llm_calls.extend(calls)
+                return summary["latency_ms"]
+
+            with collect_llm_usage() as calls:
+                plan = plan_run(run, payload)
+            plan_latency_ms = _llm_stage("plan", calls)
             _enforce_plan_limits(plan)
 
             plan_history: List[Dict[str, Any]] = []
@@ -832,6 +845,7 @@ def execute_run(run: Run) -> Run:
                 name="llm.plan",
                 input_json={"goal": goal, "execution_context": {}},
                 output_json=plan,
+                latency_ms=plan_latency_ms,
             )
 
             executed_outputs: List[Dict[str, Any]] = []
@@ -894,7 +908,9 @@ def execute_run(run: Run) -> Run:
                             input_json={"goal": goal, "execution_context": execution_context},
                             output_json={},
                         )
-                        plan = plan_run(run, payload, execution_context=execution_context)
+                        with collect_llm_usage() as calls:
+                            plan = plan_run(run, payload, execution_context=execution_context)
+                        replan_latency_ms = _llm_stage(f"replan_{replan_count}", calls)
                         _enforce_plan_limits(plan)
                         _append_plan_history(plan_history, plan, f"replan_{replan_count}")
                         log_step(
@@ -903,6 +919,7 @@ def execute_run(run: Run) -> Run:
                             name="llm.replan",
                             input_json={"goal": goal, "execution_context": execution_context},
                             output_json=plan,
+                            latency_ms=replan_latency_ms,
                         )
                         replan_triggered = True
                         break
@@ -918,16 +935,18 @@ def execute_run(run: Run) -> Run:
             from agents_llm.planner import _build_session_context
             gis_layers_catalog = list(getattr(run.agent, "gis_layers_catalog", None) or [])
             map_context = payload.get("map_context") or {}
-            synthesis = synthesize_run(
-                goal=goal,
-                agent_name=run.agent.name,
-                agent_profile=getattr(run.agent, "profile", "compact"),
-                plan=plan,
-                step_outputs=executed_outputs,
-                session_context=_build_session_context(run),
-                gis_layers_catalog=gis_layers_catalog,
-                map_context=map_context or None,
-            )
+            with collect_llm_usage() as calls:
+                synthesis = synthesize_run(
+                    goal=goal,
+                    agent_name=run.agent.name,
+                    agent_profile=getattr(run.agent, "profile", "compact"),
+                    plan=plan,
+                    step_outputs=executed_outputs,
+                    session_context=_build_session_context(run),
+                    gis_layers_catalog=gis_layers_catalog,
+                    map_context=map_context or None,
+                )
+            synth_latency_ms = _llm_stage("synthesize", calls)
             final_text = synthesis["final_text"]
             raw_sql = synthesis["final_sql"]
 
@@ -957,6 +976,7 @@ def execute_run(run: Run) -> Run:
                 name="llm.synthesize",
                 input_json={"goal": goal, "step_outputs": executed_outputs},
                 output_json={"final_text": final_text, "final_sql": final_sql},
+                latency_ms=synth_latency_ms,
             )
 
             verification_summary = _summarize_verification(executed_outputs)
@@ -970,6 +990,10 @@ def execute_run(run: Run) -> Run:
                 "executed_outputs": executed_outputs,
                 "verification_summary": verification_summary,
                 "final_text": final_text,
+                "llm_usage": {
+                    "stages": llm_stages,
+                    "total": summarize_llm_usage(llm_calls),
+                },
             }
 
             log_step(

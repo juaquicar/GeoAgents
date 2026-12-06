@@ -340,6 +340,29 @@ def bbox_in_layer_srid(srid: int) -> str:
     return f"ST_Transform(ST_MakeEnvelope(%s, %s, %s, %s, 4326), {srid})"
 
 
+def radius_bbox_prefilter(qgeom: str, srid: int, lon: float, lat: float, radius_m: float):
+    """
+    Condición `geom && caja` (indexable con GIST) que contiene todo lo que está
+    a radius_m del punto. Devuelve (sql, params), o ("", []) cuando no es
+    seguro acotar por caja.
+
+    Es solo un prefiltro: el resultado exacto lo sigue dando ST_DWithin. La
+    caja lleva un 10 % + 10 m de margen para absorber la distorsión del buffer
+    geodésico y de la reproyección. Cerca de los polos o del antimeridiano la
+    caja deja de ser fiable, y ahí no se aplica.
+    """
+    if not (0 < radius_m <= 100_000) or abs(lat) > 80 or abs(lon) > 178:
+        return "", []
+    box = (
+        "ST_Envelope(ST_Buffer("
+        "ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)::geometry)"
+    )
+    if srid != 4326:
+        # Se densifica antes de reproyectar: los lados de la caja se curvan.
+        box = f"ST_Envelope(ST_Transform(ST_Segmentize({box}, 0.01), {int(srid)}))"
+    return f"{qgeom} && {box}", [lon, lat, radius_m * 1.1 + 10.0]
+
+
 def point_in_layer_srid(srid: int) -> str:
     """SQL fragment para un punto lon/lat 4326 convertido al SRID de la capa."""
     if srid == 4326:

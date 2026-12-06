@@ -3,7 +3,7 @@ from agents_tools.registry import register_tool
 
 from agents_gis.service import (
     _fetchall_dict, _get_layer_cfg, get_gis_connection, qualified_table, quote_col,
-    get_layer_srid, geom_to_4326, point_in_layer_srid,
+    get_layer_srid, geom_to_4326, point_in_layer_srid, radius_bbox_prefilter,
 )
 
 
@@ -80,11 +80,20 @@ class SpatialNearbyTool(BaseTool):
         # usando ST_DWithin con geografía (tranformando la geom a 4326 primero)
         pt_geog_sql = "ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
 
-        where_clauses = [
-            f"{qgeom} IS NOT NULL",
-            f"ST_DWithin({geom4326}::geography, {pt_geog_sql}, %s)",
-        ]
-        where_params = [lon, lat, radius_m]
+        where_clauses = [f"{qgeom} IS NOT NULL"]
+        where_params = []
+
+        # ST_DWithin sobre ST_Transform(...)::geography no puede usar el índice
+        # espacial de la columna y recorre la tabla entera. Un prefiltro por
+        # caja en el SRID de la capa sí lo usa y deja el cálculo geodésico
+        # solo para los candidatos.
+        prefilter_sql, prefilter_params = radius_bbox_prefilter(qgeom, srid, lon, lat, radius_m)
+        if prefilter_sql:
+            where_clauses.append(prefilter_sql)
+            where_params.extend(prefilter_params)
+
+        where_clauses.append(f"ST_DWithin({geom4326}::geography, {pt_geog_sql}, %s)")
+        where_params.extend([lon, lat, radius_m])
 
         for k, v in filters.items():
             if not isinstance(v, (str, int, float, bool)) and v is not None:

@@ -149,6 +149,7 @@ Campos relevantes:
 * `replan_count`
 * `plan_history`
 * `executed_outputs`
+* `llm_usage`: consumo del LLM en el run. `stages` trae una entrada por fase (`plan`, `replan_N`, `synthesize`) y `total` la suma; cada una con `calls`, `prompt_tokens`, `completion_tokens`, `cached_tokens` y `latency_ms`. `cached_tokens` son los tokens de entrada que el proveedor sirvió desde su caché de prefijo.
 * `run_memory`
 * `episode`
 * `created_at`

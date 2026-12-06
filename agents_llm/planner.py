@@ -334,26 +334,33 @@ def build_planner_user_prompt(
         PLANNER_EXAMPLES + CANONICAL_PLANNER_EXAMPLES,
         allowlist,
     )
+    # Orden pensado para el caché de prefijo del proveedor: primero lo que no
+    # cambia entre llamadas del mismo agente (tools, ejemplos, catálogo) y al
+    # final lo propio de cada petición. Con el goal al principio, el prefijo
+    # común se rompía en el primer campo y no se cacheaba nada del prompt.
     extra = {
-        "goal": goal,
-        "map_context": map_context,
         "agent_name": run.agent.name,
         "agent_system_prompt": run.agent.system_prompt,
         "agent_profile": agent_profile,
         "tool_allowlist": allowlist,
         "tools_catalog": tools_catalog,
-        "gis_layers_catalog": gis_layers_catalog,
         "planning_examples": filtered_examples,
+        "gis_layers_catalog": gis_layers_catalog,
         "heuristics": build_planner_heuristics(run, payload),
+        "map_context": map_context,
     }
-    if execution_context:
-        extra["execution_context"] = execution_context
 
     session_context = _build_session_context(run)
     if session_context:
         extra["session_context"] = session_context
 
-    return json.dumps(extra, ensure_ascii=False, indent=2)
+    if execution_context:
+        extra["execution_context"] = execution_context
+
+    extra["goal"] = goal
+
+    # JSON compacto: la indentación no aporta nada al modelo y son tokens.
+    return json.dumps(extra, ensure_ascii=False, separators=(",", ":"))
 
 
 def _normalize_success_criteria(criteria: Any) -> Dict[str, Any]:
@@ -428,7 +435,6 @@ def plan_run(
                     f"Planner proposed a non-allowed tool at step {i}: {name}"
                 )
 
-    gis_layers_catalog = export_gis_layers_catalog()
     normalized_result = validate_plan_gis_references(
         normalized_result,
         gis_layers_catalog,

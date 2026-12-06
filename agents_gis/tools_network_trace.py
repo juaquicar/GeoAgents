@@ -1,14 +1,18 @@
+import json
 import math
+import threading
+import time
 from typing import Any, Dict, List, Set, Tuple
 
 import networkx as nx
+from django.conf import settings
 
 from agents_tools.base import BaseTool, ToolResult
 from agents_tools.registry import register_tool
 
 from agents_gis.service import (
     _fetchall_dict, _get_layer_cfg, get_gis_connection, qualified_table, quote_col,
-    get_layer_srid, geom_to_4326, bbox_in_layer_srid,
+    get_layer_srid, geom_to_4326, bbox_in_layer_srid, resolve_gis_alias,
 )
 
 
@@ -287,7 +291,76 @@ def _fetch_polygon_boundary_edges(
         return _fetchall_dict(cur)
 
 
+# ── Caché de tramos de red ─────────────────────────────────────────────────
+# Leer los tramos es lo caro de las tools de red, y un mismo análisis suele
+# encadenar varias (ruta, coste, área de servicio) sobre la misma capa y bbox.
+# Se guardan unos segundos por (BD, capa, bbox); los datos pueden ir con ese
+# retraso respecto a la BD. AGENTS_GIS_NETWORK_CACHE_TTL_S=0 la desactiva.
+
+_NETWORK_CACHE_MAX_ENTRIES = 16
+_NETWORK_CACHE_MAX_ROWS = 50_000
+_network_rows_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_network_rows_lock = threading.Lock()
+
+
+def clear_network_rows_cache() -> None:
+    with _network_rows_lock:
+        _network_rows_cache.clear()
+
+
+def _network_cache_ttl_s() -> float:
+    try:
+        return float(getattr(settings, "AGENTS_GIS_NETWORK_CACHE_TTL_S", 30) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _network_rows_cache_key(layer: Dict[str, Any], args: Dict[str, Any], include_geom: bool) -> str:
+    return json.dumps(
+        {
+            "db": resolve_gis_alias(layer),
+            "table": qualified_table(layer),
+            "geom_col": layer.get("geom_col"),
+            "id_col": layer.get("id_col"),
+            "srid": get_layer_srid(layer),
+            "kind": layer.get("geometry_kind"),
+            "fields": layer.get("fields") or [],
+            "bbox": args.get("bbox") or {},
+            "segment_type_field": args.get("segment_type_field"),
+            "include_geom": bool(include_geom),
+        },
+        sort_keys=True,
+        default=str,
+    )
+
+
 def _fetch_network_rows(layer: Dict[str, Any], args: Dict[str, Any], include_geom: bool):
+    """Tramos de red de la capa. No modificar la lista devuelta: puede venir de la caché."""
+    ttl_s = _network_cache_ttl_s()
+    if ttl_s <= 0:
+        return _fetch_network_rows_uncached(layer, args, include_geom)
+
+    key = _network_rows_cache_key(layer, args, include_geom)
+    now = time.monotonic()
+    with _network_rows_lock:
+        hit = _network_rows_cache.get(key)
+        if hit is not None and now - hit[0] <= ttl_s:
+            return hit[1]
+
+    rows = _fetch_network_rows_uncached(layer, args, include_geom)
+
+    if len(rows) <= _NETWORK_CACHE_MAX_ROWS:
+        with _network_rows_lock:
+            _network_rows_cache[key] = (time.monotonic(), rows)
+            # Fuera lo caducado y, si aún sobra, lo más antiguo.
+            for k in [k for k, (ts, _) in _network_rows_cache.items() if now - ts > ttl_s]:
+                del _network_rows_cache[k]
+            while len(_network_rows_cache) > _NETWORK_CACHE_MAX_ENTRIES:
+                del _network_rows_cache[min(_network_rows_cache, key=lambda k: _network_rows_cache[k][0])]
+    return rows
+
+
+def _fetch_network_rows_uncached(layer: Dict[str, Any], args: Dict[str, Any], include_geom: bool):
     # Para capas de polígono, extraer las aristas de los límites como red
     geometry_kind = (layer.get("geometry_kind") or "line").lower()
     if geometry_kind in ("polygon", "multipolygon"):
