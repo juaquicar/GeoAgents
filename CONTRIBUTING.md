@@ -1,6 +1,8 @@
 # Contributing to GeoAgents
 
-Thanks for your interest. Bug reports, new tools, documentation fixes and test cases are all welcome.
+Thanks for your interest. Bug reports, new tools, documentation fixes, translations and test cases are all welcome.
+
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [MIT License](LICENSE).
 
 ## Development setup
 
@@ -47,6 +49,11 @@ uv export --no-hashes --no-emit-project --no-annotate --format requirements-txt 
 * tests for new behavior and for bugs you fix
 * update `docs/` and `CHANGELOG.md` when behavior changes
 * keep tool behavior deterministic and contracts explicit
+* never commit credentials, tokens or real customer data, not even in examples or tests
+
+## Documentation language
+
+The README and the community files are in English. Most of `docs/` is still in Spanish; translating a document to English is a welcome contribution. Code comments may be in either language.
 
 ## Reporting bugs
 

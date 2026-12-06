@@ -1,10 +1,10 @@
 # Authors
 
-## Creator
+## Creator and maintainer
 
-Juan Manuel Quijada  
-Founder & CEO — Stratos Global Solutions
+Juan Manuel Quijada — Stratos Global Solutions
 
 ## Contributors
 
-(coming soon)
+Everyone who has contributed code, tests, documentation or bug reports:
+<https://github.com/juaquicar/GeoAgents/graphs/contributors>

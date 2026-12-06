@@ -1,44 +1,28 @@
-# GeoAgents Examples
+# GeoAgents examples
 
-Este directorio contiene ejemplos reproducibles oficiales de Fase 1.5.
+Reproducible request payloads for demos, onboarding and manual regression. They assume the demo data from
+`python scripts/bootstrap_geoagents_db.py` and an agent with id `1`.
 
-## 01_simple_layer_query.json
+| File | What it shows |
+| --- | --- |
+| `01_simple_layer_query.json` | Minimal flow: one `spatial.query_layer` step, clean trace, no replan |
+| `02_multi_tool_with_references.json` | Multi-step plan where a step uses the output of another (`$step:...`) |
+| `03_refuted_hypothesis_with_replan.json` | `success_criteria`, a `refuted` verification and a basic replan |
 
-Caso canónico de consulta simple de capa.
+`canonical_plans.py` holds the same cases as canonical plans, which the planner uses as reference examples.
 
-Objetivo:
-- validar el flujo mínimo de `query_layer`
-- comprobar serialización del run
-- obtener un `trace` limpio sin replan
-
-## 02_multi_tool_with_references.json
-
-Caso canónico de workflow multi-tool con referencias entre pasos.
-
-Objetivo:
-- validar razonamiento multi-step
-- comprobar resolución de referencias `$step:...`
-- verificar reutilización de outputs previos
-
-## 03_refuted_hypothesis_with_replan.json
-
-Caso canónico de hipótesis refutada con replan.
-
-Objetivo:
-- validar `success_criteria`
-- comprobar estado `refuted`
-- verificar replan básico del runner
-
-## Flujo recomendado
-
-1. Crear run con `POST /api/runs/`
-2. Ejecutar run con `POST /api/runs/{id}/execute/`
-3. Inspeccionar `GET /api/runs/{id}/trace/`
-
-## Ejemplo curl
+## Running one
 
 ```bash
+# create the run
 curl -X POST http://localhost:8000/api/runs/ \
-  -H "Authorization: Token TU_TOKEN" \
+  -H "Authorization: Token YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/01_simple_layer_query.json
+
+# execute it and inspect the trace
+curl -X POST http://localhost:8000/api/runs/<id>/execute/ -H "Authorization: Token YOUR_TOKEN"
+curl http://localhost:8000/api/runs/<id>/trace/ -H "Authorization: Token YOUR_TOKEN"
+```
+
+See [`docs/examples.md`](../docs/examples.md) and [`docs/manual_regression.md`](../docs/manual_regression.md) (in Spanish) for the expected results.
