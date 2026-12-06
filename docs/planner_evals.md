@@ -27,7 +27,7 @@ FALLA within-distance                      2110 ms  spatial.nearby
 
 - `--repeat N` plans each case N times; a case that passes sometimes and fails other times points to an ambiguous prompt.
 - `--min-pass-rate` makes the command exit with an error below that rate, so it can be used as a gate before shipping a prompt change.
-- `--json` saves the full report (failures, tools, latency and tokens per case).
+- `--json` saves the full report (failures, tools, latency and tokens per case). Each result carries `plan` (the final plan) and `raw_plan` (what the LLM returned before normalization): when they differ, the failure may come from plan normalization and not from the model.
 
 ## Cases file
 
@@ -75,4 +75,4 @@ A plan rejected by the validator counts as a failure and as an error.
 - It does not execute the tools: a correct plan can still fail later against real data.
 - It does not evaluate the synthesizer's final text.
 - The learned heuristics (`EpisodePattern`) from the database go into the prompt, so the result can vary between environments.
-- The base suite's expectations were written without checking them against a real model: review the failing cases before treating them as regressions.
+- A pass depends on the model: the base suite passes 14/14 (28/28 with `--repeat 2`) with the model it was checked against, at about 14,000 input tokens and 2.4 s per plan. Run it again when you change `AGENTS_DEFAULT_LLM_MODEL`.

@@ -4,6 +4,7 @@ from typing import Any, Dict, List
 import json
 
 from .client import chat_completion_json, chat_completion_text
+from .schemas import SYNTHESIS_SCHEMA
 
 
 SYNTHESIZER_SYSTEM_PROMPT = """
@@ -1366,6 +1367,9 @@ def synthesize_run(
         user_prompt=user_prompt,
         temperature=0.1,
         timeout=synthesizer_timeout,
+        json_schema=SYNTHESIS_SCHEMA,
+        schema_name="synthesis",
+        strict=True,
     )
     return {
         "final_text": str(result.get("final_text") or ""),

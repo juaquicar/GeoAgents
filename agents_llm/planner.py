@@ -9,6 +9,7 @@ from .client import chat_completion_json
 from .examples import PLANNER_EXAMPLES
 from examples.canonical_plans import CANONICAL_PLANNER_EXAMPLES
 from .plan_postprocessor import normalize_plan
+from .schemas import plan_schema
 from .plan_validation import validate_plan, validate_plan_gis_references
 
 PLANNER_SYSTEM_PROMPT = """
@@ -411,6 +412,8 @@ def plan_run(
         system_prompt=PLANNER_SYSTEM_PROMPT,
         user_prompt=user_prompt,
         temperature=0.1,
+        json_schema=plan_schema(getattr(run.agent, "tool_allowlist", None) or []),
+        schema_name="plan",
     )
 
     validated_result = validate_plan(raw_result)

@@ -460,6 +460,19 @@ def _was_tool_attempted(execution_context: dict | None, tool_name: str) -> bool:
     return False
 
 
+# Tools sobre las que saben decidir las reglas por objetivo.
+_GOAL_RULE_TOOLS = {
+    "spatial.intersects",
+    "spatial.nearby",
+    "spatial.query_layer",
+    "spatial.context_pack",
+    "spatial.summary",
+    "spatial.network_trace",
+    "spatial.route_cost",
+    "spatial.network_service_area",
+}
+
+
 def _apply_gis_goal_rules(
     steps: list,
     goal: str,
@@ -482,6 +495,17 @@ def _apply_gis_goal_rules(
 
     is_route_cost_goal = _goal_is_route_cost(goal)
     is_network_trace_goal = _goal_is_network_trace(goal)
+
+    # Las reglas de abajo deciden por palabras clave del objetivo y solo conocen
+    # un puñado de tools. Si el planner ya eligió una tool más específica
+    # (count_within, nearest_neighbor, aggregate...), su plan se respeta: las
+    # reglas lo sustituirían por la tool genérica que les suena ("dentro de" →
+    # intersects, "cercana" → nearby).
+    if any(
+        s.get("name") not in _GOAL_RULE_TOOLS and not str(s.get("name") or "").startswith("utils.")
+        for s in tool_steps
+    ):
+        return steps
 
     # 1) INTERSECTION
     if _goal_is_intersection(goal):
@@ -907,6 +931,11 @@ def _apply_gis_goal_rules(
                     primary={"spatial.context_pack"},
                     secondary={"spatial.query_layer"},
                 )
+            return steps
+
+        # "Lista los tramos que hay en la vista" contiene "que hay" pero pide
+        # una capa concreta: si el planner ya la consulta, no es un resumen.
+        if any(_step_has_required_query_layer_args(s) for s in tool_steps):
             return steps
 
         if bbox:

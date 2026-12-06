@@ -105,10 +105,54 @@ def summarize_llm_usage(calls: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+# Parámetros opcionales que algunos modelos rechazan con un 400: los de
+# razonamiento solo admiten la `temperature` por defecto, y no todos aceptan
+# `response_format` con esquema. Se aprende del primer rechazo y no se vuelven
+# a enviar a ese modelo.
+_no_temperature_models: set = set()
+_no_json_schema_models: set = set()
+
+_JSON_OBJECT = {"type": "json_object"}
+
+
+def _rejected_param(exc: Exception) -> str:
+    """Devuelve 'temperature' o 'response_format' si el 400 se debe a uno de ellos."""
+    if getattr(exc, "status_code", None) != 400:
+        return ""
+    text = f"{getattr(exc, 'param', '') or ''} {exc}".lower()
+    if "temperature" in text:
+        return "temperature"
+    if "response_format" in text or "json_schema" in text:
+        return "response_format"
+    return ""
+
+
+def _uses_json_schema(kwargs: dict) -> bool:
+    return (kwargs.get("response_format") or {}).get("type") == "json_schema"
+
+
 def _chat(*, client: OpenAI, model: Optional[str], **kwargs):
     model = model or getattr(settings, "AGENTS_DEFAULT_LLM_MODEL", "gpt-4o-mini")
+    if model in _no_temperature_models:
+        kwargs.pop("temperature", None)
+    if model in _no_json_schema_models and _uses_json_schema(kwargs):
+        kwargs["response_format"] = _JSON_OBJECT
+
     started = time.perf_counter()
-    response = client.chat.completions.create(model=model, **kwargs)
+    while True:
+        try:
+            response = client.chat.completions.create(model=model, **kwargs)
+            break
+        except Exception as exc:
+            rejected = _rejected_param(exc)
+            if rejected == "temperature" and "temperature" in kwargs:
+                _no_temperature_models.add(model)
+                kwargs.pop("temperature")
+            elif rejected == "response_format" and _uses_json_schema(kwargs):
+                _no_json_schema_models.add(model)
+                kwargs["response_format"] = _JSON_OBJECT
+            else:
+                raise
     _record_usage(response, model, int((time.perf_counter() - started) * 1000))
     return response
 
@@ -120,7 +164,17 @@ def chat_completion_json(
     model: Optional[str] = None,
     temperature: float = 0.2,
     timeout: Optional[float] = None,
+    json_schema: Optional[Dict[str, Any]] = None,
+    schema_name: str = "response",
+    strict: bool = False,
 ) -> Dict[str, Any]:
+    """
+    Llama al LLM y devuelve su respuesta JSON.
+
+    Con `json_schema` se piden structured outputs; si el modelo no los admite
+    se cae a modo JSON libre. `strict=True` exige un esquema cerrado
+    (`additionalProperties: false` y todas las propiedades en `required`).
+    """
     if timeout is not None:
         client = get_openai_client_with_timeout(timeout)
     else:
@@ -130,7 +184,14 @@ def chat_completion_json(
         client=client,
         model=model,
         temperature=temperature,
-        response_format={"type": "json_object"},
+        response_format=(
+            {
+                "type": "json_schema",
+                "json_schema": {"name": schema_name, "schema": json_schema, "strict": strict},
+            }
+            if json_schema and getattr(settings, "AGENTS_LLM_STRUCTURED_OUTPUTS", True)
+            else _JSON_OBJECT
+        ),
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},

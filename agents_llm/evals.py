@@ -198,6 +198,10 @@ def run_case(case: Dict[str, Any], agent) -> Dict[str, Any]:
         "failures": failures,
         "error": error,
         "tools": [step.get("name") for step in plan_tool_steps(plan)],
+        # Plan final y el que devolvió el LLM antes de normalizar: si difieren,
+        # el fallo puede estar en la normalización y no en el modelo.
+        "plan": plan.get("steps") or [],
+        "raw_plan": ((plan.get("_meta") or {}).get("raw_plan") or {}).get("steps") or [],
         "latency_ms": latency_ms,
         "usage": summarize_llm_usage(calls),
     }

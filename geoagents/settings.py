@@ -272,6 +272,10 @@ AGENTS_RUN_STALE_AFTER_S = int(os.getenv("AGENTS_RUN_STALE_AFTER_S", "900"))
 AGENTS_SYNTHESIZER_TIMEOUT_SECONDS = float(
     os.getenv("AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", "120")
 )
+# Structured outputs: el planner y el sintetizador envían un esquema JSON al
+# LLM. Los modelos que no lo admiten caen solos a modo JSON libre.
+AGENTS_LLM_STRUCTURED_OUTPUTS = _env_bool("AGENTS_LLM_STRUCTURED_OUTPUTS", True)
+
 AGENTS_OPENAI_TIMEOUT_SECONDS = float(os.getenv("AGENTS_OPENAI_TIMEOUT_SECONDS", "60"))
 # Reintentos del SDK ante errores de red, 429 y 5xx.
 AGENTS_OPENAI_MAX_RETRIES = int(os.getenv("AGENTS_OPENAI_MAX_RETRIES", "2"))

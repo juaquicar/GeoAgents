@@ -20,6 +20,7 @@ plan -> execute -> verify -> optional replan -> synthesize
 
 * **25 spatial tools** on PostGIS: queries, buffers, overlays, spatial joins, clustering, Voronoi, topology checks, network routing and service areas.
 * **Multi-step plans** where one step consumes the output of another (`$step:s1.data...`), with independent steps running in parallel.
+* **Structured LLM output**: the planner and the synthesizer send a JSON schema, with tool names limited to the agent's allowlist.
 * **Verification and replanning**: a step can carry a hypothesis and success criteria; a failed or refuted step triggers a new plan that reuses what already succeeded.
 * **Bring your own database**: each agent connects to one or more PostGIS databases and gets its layer catalog by introspection.
 * **Built-in map viewer** (MapLibre GL) fed by vector tiles rendered in PostGIS, with the result of each run highlighted on the map.
@@ -33,7 +34,7 @@ It is aimed at GIS applications, telecom and utility network analysis, digital t
 
 | Chat and map | Run trace |
 | --- | --- |
-| ![Chat next to the map, with a traced route highlighted](docs/img/viewer-chat.jpg) | ![Step-by-step trace of a run](docs/img/viewer-runs.png) |
+| ![A question answered in the chat, with the matching features highlighted on the map](docs/img/viewer-chat.jpg) | ![Step-by-step trace of a run](docs/img/viewer-runs.png) |
 
 ![Map page: points that intersect the demo zones, highlighted over the agent layers](docs/img/viewer-map.jpg)
 
@@ -231,6 +232,7 @@ Settings are read from `.env`. [`.env.example`](.env.example) has the full list;
 | `DJANGO_DEBUG` | `true` for local development |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | Required when `DJANGO_DEBUG` is not `true` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | GeoAgents own database |
+| `AGENTS_LLM_STRUCTURED_OUTPUTS` | Send a JSON schema to the LLM (default `true`; models without support fall back to plain JSON mode) |
 | `AGENTS_GIS_STATEMENT_TIMEOUT_MS` | Per-statement limit for GIS queries (default 30 s) |
 | `AGENTS_ASYNC_MAX_RUNS` | Background runs allowed at once per process (default 4) |
 | `AGENTS_FINAL_GEOJSON_LIMIT` | Features returned for the map per run (default 500) |
@@ -299,7 +301,6 @@ Code layout:
 Under consideration, in no fixed order:
 
 * external job queue for long runs and multi-process deployments
-* native tool calling with structured outputs
 * support for LLM providers other than OpenAI
 * semantic memory for plan hints (embeddings)
 * pgRouting backend for large networks

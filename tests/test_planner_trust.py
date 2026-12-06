@@ -1,0 +1,175 @@
+"""
+El plan del LLM se respeta cuando ya es bueno, y el cliente se adapta a
+modelos que no aceptan `temperature`.
+
+Los dos casos salieron al lanzar la suite de evaluación contra un modelo real.
+"""
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from django.test import SimpleTestCase
+
+from agents_llm import client as llm_client
+from agents_llm.plan_postprocessor import normalize_plan
+
+BBOX = {"west": -3.708, "south": 40.414, "east": -3.699, "north": 40.42}
+CATALOG = [
+    {"name": "portales", "table": "portales", "geometry_kind": "point"},
+    {"name": "arquetas", "table": "arquetas", "geometry_kind": "point"},
+    {"name": "tramos", "table": "tramos", "geometry_kind": "line"},
+    {"name": "parcelas", "table": "parcelas", "geometry_kind": "polygon"},
+    {"name": "zonas", "table": "zonas", "geometry_kind": "polygon"},
+]
+
+
+def _normalize(goal, tool, args, profile="compact"):
+    plan = {"steps": [{"id": "s1", "type": "tool", "name": tool, "args": args}, {"type": "final"}]}
+    payload = {"goal": goal, "map_context": {"bbox": BBOX, "zoom": 17}}
+    result = normalize_plan(plan, payload, agent_profile=profile, gis_layers_catalog=CATALOG)
+    return [s for s in result["steps"] if s.get("type") == "tool"]
+
+
+class GoalRulesRespectThePlannerTests(SimpleTestCase):
+    def test_count_within_is_not_replaced_by_intersects(self):
+        # "dentro de" dispara la regla de intersección.
+        for profile in ("compact", "rich", "investigate"):
+            steps = _normalize(
+                "¿Cuántos portales hay dentro de cada parcela?",
+                "spatial.count_within",
+                {"source_layer": "parcelas", "target_layer": "portales", "bbox": BBOX},
+                profile,
+            )
+            self.assertEqual([s["name"] for s in steps], ["spatial.count_within"], profile)
+            self.assertEqual(steps[0]["args"]["source_layer"], "parcelas")
+
+    def test_nearest_neighbor_is_not_replaced_by_nearby(self):
+        # "cercana" dispara la regla de proximidad.
+        steps = _normalize(
+            "Para cada portal de la vista, ¿cuál es su arqueta más cercana?",
+            "spatial.nearest_neighbor",
+            {"source_layer": "portales", "neighbor_layer": "arquetas", "bbox": BBOX},
+        )
+        self.assertEqual([s["name"] for s in steps], ["spatial.nearest_neighbor"])
+        self.assertEqual(steps[0]["args"]["neighbor_layer"], "arquetas")
+
+    def test_layer_listing_is_not_replaced_by_a_summary(self):
+        # "que hay" dispara la regla de resumen general.
+        steps = _normalize(
+            "Lista los tramos que hay en la vista actual.",
+            "spatial.query_layer",
+            {"layer": "tramos", "bbox": BBOX, "limit": 50},
+        )
+        self.assertEqual([s["name"] for s in steps], ["spatial.query_layer"])
+        self.assertEqual(steps[0]["args"]["layer"], "tramos")
+
+    def test_summary_goal_without_a_usable_plan_still_gets_context_pack(self):
+        plan = {"steps": [{"type": "final"}]}
+        payload = {"goal": "Resume qué hay en esta zona", "map_context": {"bbox": BBOX, "zoom": 17}}
+        result = normalize_plan(plan, payload, agent_profile="compact", gis_layers_catalog=CATALOG)
+        tools = [s["name"] for s in result["steps"] if s.get("type") == "tool"]
+        self.assertEqual(tools, ["spatial.context_pack"])
+
+
+class _TemperatureRejected(Exception):
+    status_code = 400
+    param = "temperature"
+
+
+class ClientTemperatureFallbackTests(SimpleTestCase):
+    def setUp(self):
+        llm_client._no_temperature_models.discard("modelo-razonador")
+        self.addCleanup(llm_client._no_temperature_models.discard, "modelo-razonador")
+
+    def _fake_client(self, side_effect):
+        fake = MagicMock()
+        fake.chat.completions.create.side_effect = side_effect
+        return fake
+
+    def test_retries_without_temperature_and_remembers_the_model(self):
+        ok = SimpleNamespace(usage=None, choices=[])
+        fake = self._fake_client([_TemperatureRejected("temperature not supported"), ok, ok])
+
+        self.assertIs(llm_client._chat(client=fake, model="modelo-razonador", temperature=0.1, messages=[]), ok)
+        first, second = fake.chat.completions.create.call_args_list
+        self.assertIn("temperature", first.kwargs)
+        self.assertNotIn("temperature", second.kwargs)
+
+        # La siguiente llamada ya no la envía: no hay un 400 por petición.
+        llm_client._chat(client=fake, model="modelo-razonador", temperature=0.1, messages=[])
+        self.assertNotIn("temperature", fake.chat.completions.create.call_args_list[2].kwargs)
+        self.assertEqual(fake.chat.completions.create.call_count, 3)
+
+    def test_other_errors_are_not_swallowed(self):
+        class Boom(Exception):
+            status_code = 400
+            param = "messages"
+
+        fake = self._fake_client([Boom("bad messages")])
+        with self.assertRaises(Boom):
+            llm_client._chat(client=fake, model="modelo-razonador", temperature=0.1, messages=[])
+        self.assertEqual(fake.chat.completions.create.call_count, 1)
+
+
+class _SchemaRejected(Exception):
+    status_code = 400
+    param = "response_format"
+
+
+class StructuredOutputsTests(SimpleTestCase):
+    def setUp(self):
+        llm_client._no_json_schema_models.discard("modelo-antiguo")
+        self.addCleanup(llm_client._no_json_schema_models.discard, "modelo-antiguo")
+
+    def _response(self, content='{"final_text": "hola"}'):
+        message = SimpleNamespace(content=content)
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=message)])
+
+    def _call(self, fake, **extra):
+        from unittest.mock import patch
+
+        with patch.object(llm_client, "get_openai_client", return_value=fake):
+            return llm_client.chat_completion_json(
+                system_prompt="s", user_prompt="u", model="modelo-antiguo", **extra
+            )
+
+    def test_schema_is_sent_as_json_schema_response_format(self):
+        from agents_llm.schemas import SYNTHESIS_SCHEMA
+
+        fake = MagicMock()
+        fake.chat.completions.create.return_value = self._response()
+        result = self._call(fake, json_schema=SYNTHESIS_SCHEMA, schema_name="synthesis", strict=True)
+
+        self.assertEqual(result, {"final_text": "hola"})
+        fmt = fake.chat.completions.create.call_args.kwargs["response_format"]
+        self.assertEqual(fmt["type"], "json_schema")
+        self.assertEqual(fmt["json_schema"], {"name": "synthesis", "schema": SYNTHESIS_SCHEMA, "strict": True})
+
+    def test_without_schema_it_stays_in_json_object_mode(self):
+        fake = MagicMock()
+        fake.chat.completions.create.return_value = self._response()
+        self._call(fake)
+        self.assertEqual(fake.chat.completions.create.call_args.kwargs["response_format"], {"type": "json_object"})
+
+    def test_model_without_structured_outputs_falls_back_and_is_remembered(self):
+        from agents_llm.schemas import SYNTHESIS_SCHEMA
+
+        fake = MagicMock()
+        fake.chat.completions.create.side_effect = [
+            _SchemaRejected("response_format json_schema is not supported"),
+            self._response(),
+            self._response(),
+        ]
+        self.assertEqual(self._call(fake, json_schema=SYNTHESIS_SCHEMA), {"final_text": "hola"})
+        self._call(fake, json_schema=SYNTHESIS_SCHEMA)
+
+        formats = [c.kwargs["response_format"]["type"] for c in fake.chat.completions.create.call_args_list]
+        self.assertEqual(formats, ["json_schema", "json_object", "json_object"])
+
+    def test_plan_schema_limits_tool_names_to_the_allowlist(self):
+        from agents_llm.schemas import plan_schema
+
+        schema = plan_schema(["spatial.nearby", "spatial.query_layer", "spatial.nearby"])
+        tool_step = schema["properties"]["steps"]["items"]["anyOf"][0]
+        self.assertEqual(tool_step["properties"]["name"]["enum"], ["spatial.nearby", "spatial.query_layer"])
+        # Sin allowlist no se restringe (un enum vacío no admitiría ninguna tool).
+        self.assertNotIn("enum", plan_schema([])["properties"]["steps"]["items"]["anyOf"][0]["properties"]["name"])

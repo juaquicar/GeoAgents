@@ -6,6 +6,10 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* Structured outputs: the planner and the synthesizer send a JSON schema to the LLM. The plan schema limits
+  tool names to the agent's allowlist; the synthesis schema is strict. Models that reject it fall back to
+  JSON mode (`AGENTS_LLM_STRUCTURED_OUTPUTS=false` turns it off).
+* `eval_planner --json` reports include the final plan and the plan the LLM returned before normalization.
 * `python manage.py eval_planner`: scores the planner against a suite of goals (`evals/planner_cases.json`),
   with per-case failures, latency and token usage. See `docs/planner_evals.md`.
 * Background runs: `POST /api/runs/{id}/execute/?async=true` returns `202` and runs in a thread;
@@ -50,6 +54,10 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Fixed
 
+* Plan normalization replaced correct tool choices with generic ones picked by goal keywords: `count_within`
+  became `intersects` ("dentro de"), `nearest_neighbor` became `nearby` ("cercana") and a layer listing became
+  `context_pack` ("que hay"). Found by running the planner evals against a real model (11/14 → 14/14).
+* LLM calls failed with models that only accept the default `temperature`; the client now retries without it.
 * The demo agent created by the bootstrap script had no layer catalog, so its tools failed with `Unknown layer`.
 * `GET /api/runs/{id}/geojson/` returned nothing for runs that call one tool directly (`tool_call`).
 * Viewer: "Ver en el mapa" did nothing the first time the map page was opened, and the map could stay at 400x300 px.
