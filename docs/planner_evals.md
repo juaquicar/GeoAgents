@@ -1,21 +1,21 @@
-# Evaluación del planner
+# Planner evaluation
 
-`eval_planner` mide si el planner elige las tools, capas y argumentos correctos para una lista de objetivos. Sirve para comparar antes y después de tocar el prompt del planner, cambiar de modelo o recortar el catálogo de tools.
+`eval_planner` measures whether the planner picks the right tools, layers and arguments for a list of goals. It is used to compare before and after touching the planner prompt, switching models or trimming the tool catalog.
 
-Cada caso se planifica con el LLM real (`plan_run`, con su validación y normalización) y el plan se puntúa con comprobaciones deterministas. No se ejecuta ninguna tool ni se guarda nada en la base de datos.
+Each case is planned with the real LLM (`plan_run`, with its validation and normalization) and the plan is scored with deterministic checks. No tool is executed and nothing is saved to the database.
 
-## Uso
+## Usage
 
 ```bash
-python manage.py eval_planner                                  # suite base, modelo por defecto
-python manage.py eval_planner --model gpt-4o --repeat 3        # otro modelo, 3 intentos por caso
-python manage.py eval_planner --only nearby-portales           # un caso (se puede repetir --only)
+python manage.py eval_planner                                  # base suite, default model
+python manage.py eval_planner --model gpt-4o --repeat 3        # another model, 3 attempts per case
+python manage.py eval_planner --only nearby-portales           # a single case (--only can be repeated)
 python manage.py eval_planner --json informe.json --min-pass-rate 0.9
 ```
 
-Necesita `OPENAI_API_KEY` y consume tokens: la suite base son 14 llamadas al planner por pasada.
+It requires `OPENAI_API_KEY` and consumes tokens: the base suite is 14 planner calls per pass.
 
-Salida:
+Output:
 
 ```text
 PASA  nearby-portales                      1840 ms  spatial.nearby
@@ -25,13 +25,13 @@ FALLA within-distance                      2110 ms  spatial.nearby
 13/14 casos pasan (93%) · latencia media 1900 ms, máxima 2600 ms · tokens: 41000 de entrada (30000 en caché), 2100 de salida
 ```
 
-- `--repeat N` planifica cada caso N veces; un caso que pasa unas veces y falla otras delata un prompt ambiguo.
-- `--min-pass-rate` hace que el comando salga con error por debajo de esa tasa, para usarlo como control antes de publicar un cambio de prompt.
-- `--json` guarda el informe completo (fallos, tools, latencia y tokens por caso).
+- `--repeat N` plans each case N times; a case that passes sometimes and fails other times points to an ambiguous prompt.
+- `--min-pass-rate` makes the command exit with an error below that rate, so it can be used as a gate before shipping a prompt change.
+- `--json` saves the full report (failures, tools, latency and tokens per case).
 
-## Fichero de casos
+## Cases file
 
-La suite base está en `evals/planner_cases.json`. Usa un catálogo ficticio (portales, arquetas, tramos, parcelas, zonas); para evaluar con tus capas, copia el fichero y pon tu catálogo en el formato de `Agent.gis_layers_catalog`.
+The base suite is in `evals/planner_cases.json`. It uses a fictional catalog (portales, arquetas, tramos, parcelas, zonas); to evaluate with your own layers, copy the file and put in your catalog in the `Agent.gis_layers_catalog` format.
 
 ```json
 {
@@ -42,7 +42,7 @@ La suite base está en `evals/planner_cases.json`. Usa un catálogo ficticio (po
   "cases": [
     {
       "id": "nearby-portales",
-      "goal": "¿Qué portales hay a menos de 100 metros del punto -3.7035, 40.4170?",
+      "goal": "Which portales are within 100 meters of the point -3.7035, 40.4170?",
       "map_context": {"bbox": {"west": -3.708, "south": 40.414, "east": -3.699, "north": 40.42}, "zoom": 17},
       "expect": {
         "tools_include": ["spatial.nearby"],
@@ -55,24 +55,24 @@ La suite base está en `evals/planner_cases.json`. Usa un catálogo ficticio (po
 }
 ```
 
-Sin `tool_allowlist` el agente de evaluación tiene todas las tools. Un caso puede fijar su propio `profile`.
+Without `tool_allowlist` the evaluation agent has all the tools. A case can set its own `profile`.
 
-Comprobaciones de `expect` (todas opcionales):
+`expect` checks (all optional):
 
-| Clave | Pasa si |
+| Key | Passes if |
 | --- | --- |
-| `tools` | las tools del plan son exactamente esa secuencia |
-| `tools_include` | todas aparecen en el plan, en cualquier orden |
-| `tools_forbid` | ninguna aparece |
-| `layers` | todas las capas se usan en algún argumento de capa |
-| `min_tool_steps`, `max_tool_steps` | el número de tools está en el rango |
-| `args` | en la primera llamada a `tool`, el valor en `path` cumple `equals`, `min`, `max` o `exists` |
+| `tools` | the plan's tools are exactly that sequence |
+| `tools_include` | all of them appear in the plan, in any order |
+| `tools_forbid` | none of them appears |
+| `layers` | all the layers are used in some layer argument |
+| `min_tool_steps`, `max_tool_steps` | the number of tools is within the range |
+| `args` | in the first call to `tool`, the value at `path` satisfies `equals`, `min`, `max` or `exists` |
 
-Un plan que el validador rechaza cuenta como fallo y como error.
+A plan rejected by the validator counts as a failure and as an error.
 
-## Qué no mide
+## What it does not measure
 
-- No ejecuta las tools: un plan correcto puede fallar después contra datos reales.
-- No evalúa el texto final del sintetizador.
-- Las heurísticas aprendidas (`EpisodePattern`) de la base de datos entran en el prompt, así que el resultado puede variar entre entornos.
-- Las expectativas de la suite base se escribieron sin contrastarlas con un modelo real: revisa los casos que fallen antes de darlos por regresiones.
+- It does not execute the tools: a correct plan can still fail later against real data.
+- It does not evaluate the synthesizer's final text.
+- The learned heuristics (`EpisodePattern`) from the database go into the prompt, so the result can vary between environments.
+- The base suite's expectations were written without checking them against a real model: review the failing cases before treating them as regressions.

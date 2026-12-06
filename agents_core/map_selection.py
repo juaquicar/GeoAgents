@@ -232,8 +232,15 @@ def selection_for_run(run) -> dict:
     stored = output.get("map_selection")
     if isinstance(stored, dict) and isinstance(stored.get("layers"), list):
         return stored
+    executed = output.get("executed_outputs") or []
+    if not executed and output.get("tool") and isinstance(output.get("data"), dict):
+        # Run de tool directa (`tool_call`): su salida es el resultado de la tool.
+        executed = [{
+            "id": "s1", "type": "tool", "name": output["tool"],
+            "ok": bool(output.get("ok")), "data": output["data"],
+        }]
     return build_map_selection(
-        output.get("executed_outputs") or [],
+        executed,
         list(getattr(run.agent, "gis_layers_catalog", None) or []),
         output.get("plan") or {},
     )

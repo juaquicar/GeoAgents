@@ -215,3 +215,8 @@ CLAUDE.md
 SCRATCH.txt
 SET_LLAMADAS.md
 TODO_STATUS.md
+
+# Visor: el build (frontend/dist) se versiona; las dependencias de Node no.
+!frontend/dist/
+node_modules/
+/staticfiles/

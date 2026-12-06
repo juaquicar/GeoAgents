@@ -1,19 +1,19 @@
 # GeoAgents Usage Guide
 
-Esta guía explica cómo:
+This guide explains how to:
 
-* crear agentes
-* crear y ejecutar runs
-* interpretar resultados
-* usar `trace` y `steps`
-* ejecutar tools directamente
-* extender el framework
+* create agents
+* create and execute runs
+* interpret results
+* use `trace` and `steps`
+* execute tools directly
+* extend the framework
 
 ---
 
-# Crear un agente
+# Creating an agent
 
-Ejemplo en Django shell:
+Example in the Django shell:
 
 ```bash
 python manage.py shell
@@ -24,7 +24,7 @@ from agents_core.models import Agent
 
 agent = Agent.objects.create(
     name="geo-agent",
-    system_prompt="Eres un experto en análisis espacial.",
+    system_prompt="You are an expert in spatial analysis.",
     profile="rich",
     tool_allowlist=[
         "spatial.intersects",
@@ -38,9 +38,9 @@ agent = Agent.objects.create(
 
 ---
 
-# Crear un run
+# Creating a run
 
-Ejemplo:
+Example:
 
 ```python id="kyhedk"
 from agents_core.models import Run
@@ -49,7 +49,7 @@ run = Run.objects.create(
     agent=agent,
     user=user,
     input_json={
-        "goal": "Comprueba si existe una ruta de red válida entre dos puntos",
+        "goal": "Check whether a valid network route exists between two points",
         "map_context": {
             "bbox": {
                 "west": -6.06,
@@ -63,7 +63,7 @@ run = Run.objects.create(
 )
 ```
 
-Estado esperado justo después de crear:
+Expected status right after creation:
 
 ```python id="vti8dj"
 run.status
@@ -72,7 +72,7 @@ run.status
 
 ---
 
-# Ejecutar un run
+# Executing a run
 
 ```python id="c2xb2n"
 from agents_core.runner import execute_run
@@ -80,7 +80,7 @@ from agents_core.runner import execute_run
 run = execute_run(run)
 ```
 
-Esto dispara el ciclo completo:
+This triggers the full cycle:
 
 ```text id="q994tc"
 plan -> execute -> verify -> optional replan -> synthesize
@@ -88,25 +88,25 @@ plan -> execute -> verify -> optional replan -> synthesize
 
 ---
 
-# Leer el resultado
+# Reading the result
 
-## Respuesta final
+## Final answer
 
 ```python id="rvgr5p"
 run.final_text
 ```
 
-Contiene la síntesis en lenguaje natural.
+It contains the synthesis in natural language.
 
-## Payload técnico completo
+## Full technical payload
 
 ```python id="rwjw4a"
 run.output_json
 ```
 
-Contiene el resultado estructurado del run.
+It contains the structured result of the run.
 
-Campos típicos:
+Typical fields:
 
 * `ok`
 * `goal`
@@ -118,15 +118,15 @@ Campos típicos:
 
 ---
 
-# Inspeccionar outputs ejecutados
+# Inspecting executed outputs
 
-Puedes revisar cada step tool ejecutado en:
+You can review each executed tool step in:
 
 ```python id="8s2x0x"
 run.output_json["executed_outputs"]
 ```
 
-Ejemplo de contenido:
+Example content:
 
 ```json id="z0ercf"
 [
@@ -154,42 +154,42 @@ Ejemplo de contenido:
 
 ---
 
-# Inspeccionar verificaciones
+# Inspecting verifications
 
-Cada step tool puede tener un bloque `verification`.
+Each tool step can have a `verification` block.
 
-Estados posibles:
+Possible statuses:
 
 * `verified`
 * `refuted`
 * `inconclusive`
 * `not_evaluated`
 
-Ejemplo:
+Example:
 
 ```python id="6upm4l"
 step = run.output_json["executed_outputs"][0]
 step["verification"]["status"]
 ```
 
-Ejemplo de lectura:
+Example of reading it:
 
 ```python id="3l1v5a"
 if step["verification"]["status"] == "verified":
-    print("Hipótesis confirmada")
+    print("Hypothesis confirmed")
 ```
 
 ---
 
-# Inspeccionar el historial de plan
+# Inspecting the plan history
 
 ```python id="4m14m0"
 run.output_json["plan_history"]
 ```
 
-Esto incluye el plan inicial y, si hubo replan, los planes posteriores.
+This includes the initial plan and, if there was a replan, the subsequent plans.
 
-Ejemplo:
+Example:
 
 ```json id="7asw6k"
 [
@@ -205,9 +205,9 @@ Ejemplo:
 
 ---
 
-# Leer los pasos persistidos
+# Reading the persisted steps
 
-El runner guarda pasos técnicos en `RunStep`.
+The runner stores technical steps in `RunStep`.
 
 ```python id="s4a0k5"
 from agents_core.models import RunStep
@@ -217,23 +217,23 @@ for s in steps:
     print(s.idx, s.kind, s.name)
 ```
 
-Esto sirve para:
+This is useful for:
 
 * debugging
-* auditoría
-* observabilidad
-* reconstrucción del ciclo
+* auditing
+* observability
+* reconstructing the cycle
 
 ---
 
-# Ejemplo de run multi-step con referencias
+# Example of a multi-step run with references
 
 ```python id="wtk9is"
 run = Run.objects.create(
     agent=agent,
     user=user,
     input_json={
-        "goal": "Busca elementos cercanos al primer punto de la capa",
+        "goal": "Find elements near the first point of the layer",
         "map_context": {
             "bbox": {
                 "west": -6.06,
@@ -248,7 +248,7 @@ run = Run.objects.create(
 run = execute_run(run)
 ```
 
-Un plan interno posible sería:
+A possible internal plan would be:
 
 ```json id="u48j8w"
 {
@@ -287,15 +287,15 @@ Un plan interno posible sería:
 
 ---
 
-# Ejemplo de step con verificación
+# Example of a step with verification
 
 ```json id="b10mi0"
 {
   "id": "s1",
   "type": "tool",
   "name": "spatial.network_trace",
-  "hypothesis": "Existe una ruta válida entre los dos puntos",
-  "verification_target": "Comprobar si path_found es true",
+  "hypothesis": "A valid route exists between the two points",
+  "verification_target": "Check whether path_found is true",
   "success_criteria": {
     "path": "data.path_found",
     "equals": true
@@ -310,9 +310,9 @@ Un plan interno posible sería:
 
 ---
 
-# Ejecutar un tool_call directo
+# Executing a direct tool_call
 
-El runner también puede aceptar una llamada directa a una tool dentro de `input_json`.
+The runner can also accept a direct call to a tool inside `input_json`.
 
 ```python id="5q2a0z"
 run = Run.objects.create(
@@ -338,27 +338,27 @@ run = execute_run(run)
 print(run.output_json)
 ```
 
-Este modo es útil para:
+This mode is useful for:
 
 * tests
 * debugging
-* validación directa de tools
-* integraciones simples
+* direct validation of tools
+* simple integrations
 
 ---
 
-# Uso vía API
+# Usage via the API
 
-## Crear run
+## Create a run
 
 ```bash id="bex1pb"
 curl -X POST http://localhost:8000/api/runs/ \
-  -H "Authorization: Token TU_TOKEN" \
+  -H "Authorization: Token YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "agent": 1,
     "input_json": {
-      "goal": "Traza una ruta por la red",
+      "goal": "Trace a route through the network",
       "map_context": {
         "bbox": {
           "west": -6.06,
@@ -372,60 +372,60 @@ curl -X POST http://localhost:8000/api/runs/ \
   }'
 ```
 
-## Ejecutar run
+## Execute a run
 
 ```bash id="hb7frt"
 curl -X POST http://localhost:8000/api/runs/42/execute/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
-## Consultar trace
+## Query the trace
 
 ```bash id="s07c0c"
 curl http://localhost:8000/api/runs/42/trace/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
-## Consultar steps
+## Query the steps
 
 ```bash id="7puctk"
 curl http://localhost:8000/api/runs/42/steps/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
 ---
 
-# Ejecutar tests
+# Running tests
 
-## Tests del core
+## Core tests
 
 ```bash id="if8n0o"
 python manage.py test agents_core.tests
 ```
 
-## Tests de API
+## API tests
 
 ```bash id="6h6zpo"
 python manage.py test agents_core.tests_api
 ```
 
-# Ejemplos oficiales y regresión manual
+# Official examples and manual regression
 
-GeoAgents incluye una pequeña batería oficial de ejemplos reproducibles para:
+GeoAgents includes a small official set of reproducible examples for:
 
 - demo
 - QA
 - onboarding
-- validación manual tras cambios internos
+- manual validation after internal changes
 
-Documentación asociada:
+Related documentation:
 
 ```text
 docs/examples.md
 docs/manual_regression.md
 ```
 
-## Suite completa
+## Full suite
 
 ```bash id="db1jnt"
 python manage.py test
@@ -433,30 +433,30 @@ python manage.py test
 
 ---
 
-# Extender el sistema
+# Extending the system
 
-## Nueva tool
+## New tool
 
-Implementación típica en:
+Typical implementation in:
 
 ```text id="qh3owg"
 agents_gis/
 ```
 
-según el tipo de tool.
+depending on the type of tool.
 
-## Nuevas heurísticas
+## New heuristics
 
 * `agents_llm/plan_postprocessor.py`
-* futura capa de heurísticas si se separa del postprocessor
+* a future heuristics layer if it is split out of the postprocessor
 
-## Nuevas inferencias
+## New inferences
 
 ```text id="hlrrj7"
 agents_gis/inference.py
 ```
 
-## Nuevos ejemplos
+## New examples
 
 ```text id="pnm1gh"
 agents_llm/examples.py
@@ -465,13 +465,13 @@ examples/
 
 ---
 
-# Buenas prácticas
+# Best practices
 
-* limitar tools por agente
-* usar postprocessor para completar args
-* mantener tools deterministas
-* usar outputs estructurados y verificables
-* no tratar `final_text` como sustituto del trace
-* inspeccionar `verification_summary` cuando una hipótesis importe
-* usar `steps` y `trace` para debugging serio
+* limit tools per agent
+* use the postprocessor to complete args
+* keep tools deterministic
+* use structured, verifiable outputs
+* do not treat `final_text` as a substitute for the trace
+* inspect `verification_summary` when a hypothesis matters
+* use `steps` and `trace` for serious debugging
 

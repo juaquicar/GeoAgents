@@ -1,6 +1,6 @@
 # Contributing to GeoAgents
 
-Thanks for your interest. Bug reports, new tools, documentation fixes, translations and test cases are all welcome.
+Thanks for your interest. Bug reports, new tools, documentation fixes and test cases are all welcome.
 
 By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [MIT License](LICENSE).
 
@@ -34,6 +34,10 @@ uv lock
 uv export --no-hashes --no-emit-project --no-annotate --format requirements-txt -o requirements.txt
 ```
 
+## Working on the viewer
+
+The viewer lives in `frontend/` (Vite). `npm run dev` serves it with hot reload and proxies `/api` to Django on port 8000. The build in `frontend/dist` is committed so that GeoAgents runs without Node: run `npm run build` and commit the result with your change. CI fails if `frontend/dist` does not match the sources.
+
 ## Adding a GIS tool
 
 1. Create `agents_gis/tools_<name>.py` with a `BaseTool` subclass decorated with `@register_tool`.
@@ -53,7 +57,7 @@ uv export --no-hashes --no-emit-project --no-annotate --format requirements-txt 
 
 ## Documentation language
 
-The README and the community files are in English. Most of `docs/` is still in Spanish; translating a document to English is a welcome contribution. Code comments may be in either language.
+Documentation is in English. Code comments, prompts and the viewer UI are mostly in Spanish; either language is fine in code comments.
 
 ## Reporting bugs
 

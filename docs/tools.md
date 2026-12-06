@@ -1,44 +1,44 @@
 # GeoAgents Tools
 
-Las tools son las **acciones que el agente puede ejecutar**.
+Tools are the **actions the agent can execute**.
 
-Cada tool:
+Each tool:
 
-* recibe parámetros
-* ejecuta lógica GIS
-* devuelve resultados estructurados
-* puede alimentar verificaciones
-* aporta evidencia para la síntesis final
+* receives parameters
+* runs GIS logic
+* returns structured results
+* can feed verifications
+* provides evidence for the final synthesis
 
-En GeoAgents, las tools no se invocan libremente por texto. Se invocan a través de:
+In GeoAgents, tools are not invoked freely through text. They are invoked through:
 
 * planner
-* validación de plan
+* plan validation
 * runner
-* executor de tools
+* tool executor
 
 ---
 
-# Contrato conceptual de una tool
+# Conceptual contract of a tool
 
-Una tool debería cumplir idealmente estas propiedades:
+A tool should ideally meet these properties:
 
-* input claro y serializable
-* salida estructurada
-* comportamiento razonablemente determinista
-* semántica estable
-* errores comprensibles
-* buena integración con verificación y síntesis
+* clear, serializable input
+* structured output
+* reasonably deterministic behavior
+* stable semantics
+* understandable errors
+* good integration with verification and synthesis
 
 ---
 
-# Herramientas actuales
+# Current tools
 
 ## spatial.intersects
 
-Detecta intersecciones espaciales entre capas.
+Detects spatial intersections between layers.
 
-### Uso
+### Usage
 
 ```text id="5sq9gf"
 point vs polygon
@@ -62,7 +62,7 @@ polygon vs polygon
 }
 ```
 
-### Output conceptual
+### Conceptual output
 
 ```json id="d7fbas"
 {
@@ -79,21 +79,21 @@ polygon vs polygon
 }
 ```
 
-### Cuándo usarla
+### When to use it
 
-* detectar cruce o solape entre capas
-* validar relaciones espaciales explícitas
-* comprobar si existen intersecciones en un área
+* detecting crossings or overlaps between layers
+* validating explicit spatial relationships
+* checking whether intersections exist in an area
 
-### Nota semántica
+### Semantic note
 
-`spatial.intersects` demuestra intersección, no necesariamente contención.
+`spatial.intersects` proves intersection, not necessarily containment.
 
 ---
 
 ## spatial.nearby
 
-Busca elementos cercanos a un punto.
+Finds elements near a point.
 
 ### Input
 
@@ -108,7 +108,7 @@ Busca elementos cercanos a un punto.
 }
 ```
 
-### Output conceptual
+### Conceptual output
 
 ```json id="d3jbdn"
 {
@@ -129,17 +129,17 @@ Busca elementos cercanos a un punto.
 }
 ```
 
-### Cuándo usarla
+### When to use it
 
-* proximidad
-* análisis de entorno inmediato
-* detección de activos cercanos a una posición
+* proximity
+* analysis of the immediate surroundings
+* detecting assets near a position
 
 ---
 
 ## spatial.query_layer
 
-Consulta directa de una capa.
+Direct query of a layer.
 
 ### Input
 
@@ -156,7 +156,7 @@ Consulta directa de una capa.
 }
 ```
 
-### Output conceptual
+### Conceptual output
 
 ```json id="v9r56h"
 {
@@ -176,56 +176,56 @@ Consulta directa de una capa.
 }
 ```
 
-### Cuándo usarla
+### When to use it
 
-* exploración básica de una capa
-* obtención de features para alimentar otros pasos
-* consultas con bbox
-* workflows multi-step con referencias
+* basic exploration of a layer
+* fetching features to feed other steps
+* queries with a bbox
+* multi-step workflows with references
 
 ---
 
 ## spatial.context_pack
 
-Genera un resumen espacial agregado del área.
+Generates an aggregated spatial summary of the area.
 
-Incluye típicamente:
+It typically includes:
 
-* capas presentes
-* número de elementos
-* tipos de geometría
+* layers present
+* number of elements
+* geometry types
 * highlights
-* resumen ejecutivo
+* executive summary
 
-### Cuándo usarla
+### When to use it
 
-* contexto espacial general
-* respuestas explicativas
-* primer paso cuando el goal es muy amplio
+* general spatial context
+* explanatory answers
+* first step when the goal is very broad
 
-### Nota
+### Note
 
-Es útil para contexto, pero no sustituye una tool topológica específica.
+It is useful for context, but it does not replace a specific topological tool.
 
 ---
 
 ## spatial.summary
 
-Resumen agregado de capas dentro de un bbox.
+Aggregated summary of layers within a bbox.
 
-### Uso típico
+### Typical usage
 
-* inspección rápida del contenido espacial de una zona
-* métricas básicas por capa
-* recuentos y tipos geométricos
+* quick inspection of the spatial content of an area
+* basic metrics per layer
+* counts and geometry types
 
 ---
 
 ## spatial.network_trace
 
-Traza una ruta o recorrido sobre una red.
+Traces a route or path over a network.
 
-### Input típico
+### Typical input
 
 ```json id="n4hl0g"
 {
@@ -241,7 +241,7 @@ Traza una ruta o recorrido sobre una red.
 }
 ```
 
-### Output conceptual
+### Conceptual output
 
 ```json id="l9tq13"
 {
@@ -256,13 +256,13 @@ Traza una ruta o recorrido sobre una red.
 }
 ```
 
-### Cuándo usarla
+### When to use it
 
-* trazado de rutas sobre red
-* validación de conectividad
-* análisis técnico de recorridos
+* tracing routes over a network
+* validating connectivity
+* technical analysis of paths
 
-### Ejemplo de verificación útil
+### Example of a useful verification
 
 ```json id="kyx3q4"
 {
@@ -276,63 +276,63 @@ Traza una ruta o recorrido sobre una red.
 
 ## spatial.route_cost
 
-Optimiza rutas en red con una métrica de coste configurable.
+Optimizes network routes with a configurable cost metric.
 
-### Capacidades
+### Capabilities
 
-* coste por longitud (`length_weight`)
-* coste por tipo de segmento (`segment_type_costs` + `segment_type_field`)
-* penalizaciones por segmento o por tipo (`segment_penalties`, `segment_type_penalties`)
-* restricciones (`forbidden_segment_ids`, `forbidden_segment_types`, `max_segment_length_m`)
-* ruta óptima según métrica (`metric = "length" | "cost"`)
+* cost by length (`length_weight`)
+* cost by segment type (`segment_type_costs` + `segment_type_field`)
+* penalties per segment or per type (`segment_penalties`, `segment_type_penalties`)
+* constraints (`forbidden_segment_ids`, `forbidden_segment_types`, `max_segment_length_m`)
+* optimal route according to a metric (`metric = "length" | "cost"`)
 
-### Cuándo usarla
+### When to use it
 
-* FTTH con jerarquías de traza
-* utility networks con reglas operativas
-* despliegues con segmentos preferidos/evitados
-* rutas técnicas con restricciones explícitas
+* FTTH with route hierarchies
+* utility networks with operational rules
+* deployments with preferred/avoided segments
+* technical routes with explicit constraints
 
 ---
 
 ## spatial.network_service_area
 
-Calcula alcance de servicio real sobre topología de red desde un origen.
+Computes the actual service reach over the network topology from an origin.
 
-### Capacidades
+### Capabilities
 
-* área alcanzable desde origen (`origin_point`)
-* límites por coste o distancia (`max_cost`, `max_distance_m`)
-* cobertura sobre red conectada real (no buffer euclídeo)
-* análisis de servicio sobre topología de red
+* area reachable from an origin (`origin_point`)
+* limits by cost or distance (`max_cost`, `max_distance_m`)
+* coverage over the actual connected network (not a Euclidean buffer)
+* service analysis over the network topology
 
-### Cuándo usarla
+### When to use it
 
-* cobertura FTTH
+* FTTH coverage
 * utility networks
-* planificación de despliegue
-* análisis de cobertura efectiva
+* deployment planning
+* effective coverage analysis
 
 ---
 
 ## spatial.aggregate
 
-Agrupa elementos de una capa por uno o más campos y calcula estadísticas por grupo.
+Groups the elements of a layer by one or more fields and computes statistics per group.
 
-### Capacidades
+### Capabilities
 
-* recuento por grupo (`COUNT(*)`)
-* estadísticas opcionales (`SUM`, `AVG`, `MIN`, `MAX`) sobre campos numéricos
-* filtros de atributo y filtro espacial por `bbox`
-* hasta 4 campos en `group_by`
-* ordenación por recuento o por un agregado
+* count per group (`COUNT(*)`)
+* optional statistics (`SUM`, `AVG`, `MIN`, `MAX`) on numeric fields
+* attribute filters and spatial filter by `bbox`
+* up to 4 fields in `group_by`
+* ordering by count or by an aggregate
 
-### Cuándo usarla
+### When to use it
 
-* "¿cuántos elementos hay por tipo/categoría?"
-* "¿qué tipo predomina en esta zona?"
-* "suma del campo X por grupo"
-* distribuciones estadísticas de una capa
+* "how many elements are there per type/category?"
+* "which type predominates in this area?"
+* "sum of field X per group"
+* statistical distributions of a layer
 
 ### Input
 
@@ -366,22 +366,22 @@ Agrupa elementos de una capa por uno o más campos y calcula estadísticas por g
 
 ## spatial.buffer
 
-Encuentra elementos de una capa (`target_layer`) dentro de un radio (`buffer_m`) alrededor de una geometría fuente.
+Finds elements of a layer (`target_layer`) within a radius (`buffer_m`) around a source geometry.
 
-A diferencia de `spatial.nearby` (solo punto), la fuente puede ser cualquier geometría de capa (línea, polígono…).
+Unlike `spatial.nearby` (point only), the source can be any layer geometry (line, polygon…).
 
-### Capacidades
+### Capabilities
 
-* búsqueda dentro de radio métrico exacto (`ST_DWithin` con geography)
-* fuente puntual (`source_point`) o elemento de capa (`source_layer + source_id`)
-* resultados ordenados por `distance_m` ascendente
-* filtros de atributo y `bbox` opcionales
+* search within an exact metric radius (`ST_DWithin` with geography)
+* point source (`source_point`) or layer element (`source_layer + source_id`)
+* results ordered by ascending `distance_m`
+* optional attribute filters and `bbox`
 
-### Cuándo usarla
+### When to use it
 
-* "elementos a X metros de este tramo/parcela/estructura"
-* la fuente es una geometría no puntual (línea, polígono)
-* "influencia espacial de un elemento concreto"
+* "elements within X meters of this segment/parcel/structure"
+* the source is a non-point geometry (line, polygon)
+* "spatial influence of a specific element"
 
 ### Input
 
@@ -395,7 +395,7 @@ A diferencia de `spatial.nearby` (solo punto), la fuente puede ser cualquier geo
 }
 ```
 
-También admite fuente puntual:
+It also accepts a point source:
 
 ```json
 {
@@ -422,23 +422,23 @@ También admite fuente puntual:
 ---
 
 
-# Tools y verificación
+# Tools and verification
 
-Desde Fase 1.5, una tool puede ejecutarse como parte de un step con:
+Since Phase 1.5, a tool can be executed as part of a step with:
 
 * `hypothesis`
 * `verification_target`
 * `success_criteria`
 
-Ejemplo:
+Example:
 
 ```json id="jep2h1"
 {
   "id": "s1",
   "type": "tool",
   "name": "spatial.network_trace",
-  "hypothesis": "Existe una ruta válida entre ambos puntos",
-  "verification_target": "Comprobar si path_found es true",
+  "hypothesis": "A valid route exists between both points",
+  "verification_target": "Check whether path_found is true",
   "success_criteria": {
     "path": "data.path_found",
     "equals": true
@@ -453,11 +453,11 @@ Ejemplo:
 
 ---
 
-# Tools y referencias entre pasos
+# Tools and references between steps
 
-Las tools pueden consumir outputs de pasos previos mediante referencias.
+Tools can consume outputs from previous steps through references.
 
-Ejemplo:
+Example:
 
 ```json
 {
@@ -476,46 +476,46 @@ Ejemplo:
 }
 ```
 
-Nota: `spatial.query_layer` devuelve los resultados en `data.items` (no `data.features`).
-Cada item incluye `lon` y `lat` como campos top-level (centroide del elemento).
-Usa siempre `$step:s1.data.items.0.lon` / `.lat`, nunca `$step:s1.data.items.0.centroid`.
+Note: `spatial.query_layer` returns its results in `data.items` (not `data.features`).
+Each item includes `lon` and `lat` as top-level fields (the element's centroid).
+Always use `$step:s1.data.items.0.lon` / `.lat`, never `$step:s1.data.items.0.centroid`.
 
-Esto hace posible el razonamiento multi-tool real.
-
----
-
-# Buenas prácticas de diseño de tools
-
-* devolver estructuras JSON estables
-* evitar output ambiguo
-* incluir campos útiles para síntesis y verificación
-* no mezclar presentación con datos
-* exponer nombres de capa y contadores cuando tenga sentido
-* mantener comportamiento determinista siempre que sea posible
-* usar mensajes de error útiles y breves
+This makes real multi-tool reasoning possible.
 
 ---
 
-# Añadir una nueva tool
+# Best practices for tool design
 
-Pasos recomendados:
+* return stable JSON structures
+* avoid ambiguous output
+* include fields useful for synthesis and verification
+* do not mix presentation with data
+* expose layer names and counters where it makes sense
+* keep behavior deterministic whenever possible
+* use short, useful error messages
 
-1. crear el archivo de implementación
-2. implementar la función principal
-3. registrar la tool en el registry
-4. exponerla en introspection si aplica
-5. añadir tests unitarios
-6. añadir heurística o soporte del planner/postprocessor
-7. añadir facts o soporte del synthesizer si hace falta
-8. documentarla en este documento y en ejemplos de uso
+---
 
-Ruta habitual de implementación:
+# Adding a new tool
+
+Recommended steps:
+
+1. create the implementation file
+2. implement the main function
+3. register the tool in the registry
+4. expose it in introspection if applicable
+5. add unit tests
+6. add heuristics or planner/postprocessor support
+7. add facts or synthesizer support if needed
+8. document it in this document and in the usage examples
+
+Usual implementation path:
 
 ```text id="8e6yqj"
 agents_gis/
 ```
 
-Dependiendo del tipo de tool, puede vivir en archivos como:
+Depending on the type of tool, it can live in files such as:
 
 ```text id="rx6nrf"
 tools_query.py
@@ -527,10 +527,10 @@ tools_network_trace.py
 
 ---
 
-# Roadmap de tools
+# Tools roadmap
 
-Evoluciones naturales previstas:
+Planned natural evolutions:
 
-* `spatial.cluster` — agrupación espacial (DBSCAN, k-means)
-* `spatial.visibility` — análisis de visibilidad / cuencas visuales
-* `spatial.dissolve` — unión de geometrías por campo
+* `spatial.cluster` — spatial clustering (DBSCAN, k-means)
+* `spatial.visibility` — visibility / viewshed analysis
+* `spatial.dissolve` — merging geometries by field

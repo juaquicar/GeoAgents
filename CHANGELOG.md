@@ -15,11 +15,16 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 * `llm_usage` in run results: token usage and latency per LLM stage.
 * `timeout_s` on a step now cancels the running query in PostgreSQL.
 * Short-lived cache of network segments shared by the network tools (`AGENTS_GIS_NETWORK_CACHE_TTL_S`).
+* Screenshots of the viewer in the README; `docs/` translated to English.
 * `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates, and project
   metadata in `pyproject.toml` and `CITATION.cff`.
 
 ### Changed
 
+* The viewer is now a Vite project in `frontend/` (Alpine.js, MapLibre GL 5 and Tailwind CSS bundled instead of
+  loaded from CDNs). Its build is committed in `frontend/dist` and served by Django through WhiteNoise,
+  also with `DJANGO_DEBUG=false`. `templates/index.html` is gone.
+* `scripts/bootstrap_geoagents_db.py` gives the demo agent its layer catalog and every registered tool.
 * Executing a run that is already running returns `409` instead of running it twice.
 * The LLM no longer writes SQL. What a run highlights on the map is a selection (layer + feature ids + role)
   taken from the tool results and stored in `output_json.map_selection`; `GET /api/runs/{id}/geojson/` builds
@@ -39,12 +44,15 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 ### Removed
 
 * `final_sql` from the run API, the SQL part of the synthesizer prompt and `agents_core/sql_guard.py`.
-  The `Run.final_sql` column stays in the database for old runs but is never read or executed.
+  Migration `0015` drops the `Run.final_sql` column; the SQL stored in old runs is deleted with it.
 * Stray files and internal working notes from the repository (`6.0`, `=6`, `SCRATCH.txt`, `SET_LLAMADAS.md`,
   `TODO_STATUS.md`, `.idea/`, `.env.local`).
 
 ### Fixed
 
+* The demo agent created by the bootstrap script had no layer catalog, so its tools failed with `Unknown layer`.
+* `GET /api/runs/{id}/geojson/` returned nothing for runs that call one tool directly (`tool_call`).
+* Viewer: "Ver en el mapa" did nothing the first time the map page was opened, and the map could stay at 400x300 px.
 * Layers on a non-default GIS connection were queried on the default database.
 * Duplicate step indexes when tool steps ran in parallel.
 * Database sessions left open by parallel tool threads.

@@ -1,39 +1,39 @@
 # GeoAgents API
 
-La API de GeoAgents expone el núcleo del framework de agentes mediante recursos REST sobre:
+The GeoAgents API exposes the core of the agent framework through REST resources for:
 
-* agentes (`agents`)
-* ejecuciones (`runs`)
-* trazas de ejecución (`trace`)
-* pasos persistidos (`steps`)
-* memoria operacional persistida dentro de cada run (`run_memory`)
-* memoria episódica derivada (`episode`)
+* agents (`agents`)
+* runs (`runs`)
+* execution traces (`trace`)
+* persisted steps (`steps`)
+* operational memory persisted within each run (`run_memory`)
+* derived episodic memory (`episode`)
 
-Permite:
+It lets you:
 
-* listar y consultar agentes disponibles
-* crear ejecuciones (`Run`)
-* ejecutar un run bajo demanda
-* inspeccionar el resultado final
-* revisar el detalle de pasos persistidos
-* auditar el plan, los replans, las verificaciones y los tiempos de ejecución
-* recuperar memoria estructurada de ejecuciones anteriores
-* filtrar runs por estado de verificación, dominio, herramienta, capa o tipo de análisis
+* list and query the available agents
+* create runs (`Run`)
+* execute a run on demand
+* inspect the final result
+* review the persisted steps in detail
+* audit the plan, the replans, the verifications and the execution times
+* retrieve structured memory from previous runs
+* filter runs by verification status, domain, tool, layer or analysis type
 
-La API está pensada para integrarse con:
+The API is designed to integrate with:
 
-* visores GIS
-* aplicaciones web
+* GIS viewers
+* web applications
 * backends
-* scripts de automatización
-* herramientas de debugging y observabilidad
-* pipelines de evaluación y benchmarking de agentes
+* automation scripts
+* debugging and observability tools
+* agent evaluation and benchmarking pipelines
 
 ---
 
-# Arquitectura de la API
+# API architecture
 
-El flujo real de ejecución es:
+The actual execution flow is:
 
 ```text
 Client
@@ -60,7 +60,7 @@ Synthesizer
 Persistent run intelligence
 ```
 
-En términos de ciclo lógico del agente:
+In terms of the agent's logical cycle:
 
 ```text
 plan -> execute -> verify -> optional replan -> synthesize -> persist memory
@@ -70,20 +70,20 @@ plan -> execute -> verify -> optional replan -> synthesize -> persist memory
 
 # Base URL
 
-Ejemplo de prefijo:
+Example prefix:
 
 ```text
 /api/agents/
 ```
 
-Con el router actual, los recursos publicados son:
+With the current router, the published resources are:
 
 ```text
 /api/agents/agents/
 /api/runs/
 ```
 
-Endpoints derivados relevantes:
+Relevant derived endpoints:
 
 ```text
 /api/runs/{id}/execute/
@@ -93,33 +93,33 @@ Endpoints derivados relevantes:
 
 ---
 
-# Autenticación
+# Authentication
 
-Los viewsets requieren autenticación y actualmente están protegidos con permisos DRF de usuario autenticado.
+The viewsets require authentication and are currently protected with DRF authenticated-user permissions.
 
-Según la configuración del proyecto, puede usarse:
+Depending on the project configuration, you can use:
 
-* sesión Django
-* token DRF
-* otros mecanismos compatibles con DRF
+* Django session
+* DRF token
+* other DRF-compatible mechanisms
 
-Ejemplo con token DRF:
+Example with a DRF token:
 
 ```text
 Authorization: Token <token>
 ```
 
-Nota: en la implementación actual, el esquema correcto documentado para token DRF es `Token`, no `Bearer`.
+Note: in the current implementation, the correct documented scheme for DRF tokens is `Token`, not `Bearer`.
 
 ---
 
-# Recursos principales
+# Main resources
 
 ## Agent
 
-Representa un agente configurable del framework.
+Represents a configurable agent of the framework.
 
-Campos relevantes:
+Relevant fields:
 
 * `id`
 * `name`
@@ -131,15 +131,15 @@ Campos relevantes:
 
 ## Run
 
-Representa una ejecución de un agente para un usuario concreto.
+Represents an execution of an agent for a specific user.
 
-Campos relevantes:
+Relevant fields:
 
 * `id`
 * `agent`
 * `agent_name`
 * `user`
-* `session_id` — identificador de sesión conversacional (opcional). Runs con el mismo `session_id` forman un hilo multi-turno; el planner recibe historial condensado de turnos anteriores.
+* `session_id` — conversational session identifier (optional). Runs with the same `session_id` form a multi-turn thread; the planner receives a condensed history of previous turns.
 * `status`
 * `input_json`
 * `output_json`
@@ -149,7 +149,7 @@ Campos relevantes:
 * `replan_count`
 * `plan_history`
 * `executed_outputs`
-* `llm_usage`: consumo del LLM en el run. `stages` trae una entrada por fase (`plan`, `replan_N`, `synthesize`) y `total` la suma; cada una con `calls`, `prompt_tokens`, `completion_tokens`, `cached_tokens` y `latency_ms`. `cached_tokens` son los tokens de entrada que el proveedor sirvió desde su caché de prefijo.
+* `llm_usage`: LLM usage in the run. `stages` holds one entry per phase (`plan`, `replan_N`, `synthesize`) and `total` holds the sum; each one has `calls`, `prompt_tokens`, `completion_tokens`, `cached_tokens` and `latency_ms`. `cached_tokens` are the input tokens that the provider served from its prefix cache.
 * `run_memory`
 * `episode`
 * `created_at`
@@ -158,9 +158,9 @@ Campos relevantes:
 
 ## RunStep
 
-Representa un paso persistido del ciclo de ejecución.
+Represents a persisted step of the execution cycle.
 
-Campos relevantes:
+Relevant fields:
 
 * `id`
 * `run`
@@ -175,9 +175,9 @@ Campos relevantes:
 
 ---
 
-# Estados de un run
+# Run statuses
 
-Un run puede pasar por estos estados:
+A run can go through these statuses:
 
 ```text
 queued
@@ -186,9 +186,9 @@ succeeded
 failed
 ```
 
-En la implementación actual, un run recién creado nace en `queued`.
+In the current implementation, a newly created run starts as `queued`.
 
-Importante: `status = succeeded` significa que la ejecución técnica del run ha concluido correctamente. El resultado analítico real de la hipótesis se expresa mediante:
+Important: `status = succeeded` means that the technical execution of the run completed correctly. The actual analytical result of the hypothesis is expressed through:
 
 * `verification_summary`
 * `run_memory.verification_status`
@@ -196,13 +196,13 @@ Importante: `status = succeeded` significa que la ejecución técnica del run ha
 * `episode.success`
 * `failure_modes`
 
-Es perfectamente válido que un run termine en `succeeded` y, al mismo tiempo, su hipótesis principal quede `refuted`.
+It is perfectly valid for a run to end as `succeeded` while its main hypothesis ends up `refuted`.
 
 ---
 
 # Endpoints
 
-## 1) Listar agentes
+## 1) List agents
 
 ```http
 GET /api/agents/agents/
@@ -232,7 +232,7 @@ GET /api/agents/agents/
 
 ---
 
-## 2) Obtener un agente
+## 2) Get an agent
 
 ```http
 GET /api/agents/agents/{id}/
@@ -260,9 +260,9 @@ GET /api/agents/agents/{id}/
 
 ---
 
-## 3) Crear un run
+## 3) Create a run
 
-Crea el registro de ejecución. No ejecuta todavía el agente.
+Creates the run record. It does not execute the agent yet.
 
 ```http
 POST /api/runs/
@@ -273,9 +273,9 @@ POST /api/runs/
 ```json
 {
   "agent": 1,
-  "session_id": "sesion-abc123",
+  "session_id": "session-abc123",
   "input_json": {
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos",
+    "goal": "Check whether a valid network route exists between two points",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -299,13 +299,13 @@ POST /api/runs/
 }
 ```
 
-El campo `session_id` es opcional. Si se omite, el run es independiente (sin historial de sesión). Si se incluye, el planner recibirá un resumen condensado de los últimos runs de la misma sesión como contexto adicional.
+The `session_id` field is optional. If omitted, the run is independent (no session history). If included, the planner will receive a condensed summary of the latest runs in the same session as additional context.
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos"
+    "goal": "Check whether a valid network route exists between two points"
   }
 }
 ```
@@ -318,10 +318,10 @@ El campo `session_id` es opcional. Si se omite, el run es independiente (sin his
   "agent": 1,
   "agent_name": "geo-agent",
   "user": 7,
-  "session_id": "sesion-abc123",
+  "session_id": "session-abc123",
   "status": "queued",
   "input_json": {
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos",
+    "goal": "Check whether a valid network route exists between two points",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -370,15 +370,15 @@ El campo `session_id` es opcional. Si se omite, el run es independiente (sin his
 
 ---
 
-## 4) Listar runs del usuario autenticado
+## 4) List the authenticated user's runs
 
 ```http
 GET /api/runs/
 ```
 
-Este endpoint devuelve únicamente los runs del usuario autenticado.
+This endpoint returns only the runs of the authenticated user.
 
-También soporta filtros de memoria persistida. Los más útiles son:
+It also supports persisted-memory filters. The most useful ones are:
 
 * `verification_status`
 * `domain`
@@ -386,7 +386,7 @@ También soporta filtros de memoria persistida. Los más útiles son:
 * `layer`
 * `analysis_type`
 
-Ejemplos:
+Examples:
 
 ```http
 GET /api/runs/?verification_status=refuted
@@ -407,20 +407,20 @@ GET /api/runs/?layer=demo_lines
     "user": 7,
     "status": "succeeded",
     "input_json": {
-      "goal": "Comprueba si existe una ruta de red válida entre dos puntos"
+      "goal": "Check whether a valid network route exists between two points"
     },
     "output_json": {
       "ok": true
     },
-    "final_text": "Se encontró una ruta válida.",
+    "final_text": "A valid route was found.",
     "error": "",
     "verification_summary": {
       "verified": [
         {
           "id": "s1",
           "tool": "spatial.network_trace",
-          "hypothesis": "Existe una ruta de red válida entre ambos puntos",
-          "target": "Comprobar si path_found es true",
+          "hypothesis": "A valid network route exists between both points",
+          "target": "Check whether path_found is true",
           "reason": "Evaluated equals on path 'data.path_found'.",
           "observed": true,
           "criteria": {
@@ -445,8 +445,8 @@ GET /api/runs/?layer=demo_lines
     "plan_history": [],
     "executed_outputs": [],
     "run_memory": {
-      "normalized_goal": "comprueba si existe una ruta de red válida entre dos puntos",
-      "goal_signature": "comprueba|ruta|red|valida|puntos",
+      "normalized_goal": "check whether a valid network route exists between two points",
+      "goal_signature": "check|valid|network|route|points",
       "domain": "network",
       "analysis_types": [
         "network_trace",
@@ -484,13 +484,13 @@ GET /api/runs/?layer=demo_lines
 
 ---
 
-## 5) Obtener un run
+## 5) Get a run
 
 ```http
 GET /api/runs/{id}/
 ```
 
-Devuelve el run serializado con resultado final, verificaciones, planes, outputs ejecutados, memoria persistida y episodio derivado.
+Returns the serialized run with the final result, verifications, plans, executed outputs, persisted memory and derived episode.
 
 ### Response
 
@@ -502,11 +502,11 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
   "user": 7,
   "status": "succeeded",
   "input_json": {
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos"
+    "goal": "Check whether a valid network route exists between two points"
   },
   "output_json": {
     "ok": true,
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos",
+    "goal": "Check whether a valid network route exists between two points",
     "plan": {
       "steps": [
         {
@@ -520,15 +520,15 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
       ]
     }
   },
-  "final_text": "Se encontró una ruta válida.",
+  "final_text": "A valid route was found.",
   "error": "",
   "verification_summary": {
     "verified": [
       {
         "id": "s1",
         "tool": "spatial.network_trace",
-        "hypothesis": "Existe una ruta de red válida entre ambos puntos",
-        "target": "Comprobar si path_found es true",
+        "hypothesis": "A valid network route exists between both points",
+        "target": "Check whether path_found is true",
         "reason": "Evaluated equals on path 'data.path_found'.",
         "observed": true,
         "criteria": {
@@ -583,8 +583,8 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
     }
   ],
   "run_memory": {
-    "normalized_goal": "comprueba si existe una ruta de red válida entre dos puntos",
-    "goal_signature": "comprueba|ruta|red|valida|puntos",
+    "normalized_goal": "check whether a valid network route exists between two points",
+    "goal_signature": "check|valid|network|route|points",
     "domain": "network",
     "analysis_types": [
       "network_trace",
@@ -649,8 +649,8 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
     "replans": []
   },
   "episode": {
-    "normalized_goal": "comprueba si existe una ruta de red válida entre dos puntos",
-    "goal_signature": "comprueba|ruta|red|valida|puntos",
+    "normalized_goal": "check whether a valid network route exists between two points",
+    "goal_signature": "check|valid|network|route|points",
     "domain": "network",
     "analysis_types": [
       "network_trace",
@@ -668,7 +668,7 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
     "success": true,
     "failure_mode": "",
     "failure_modes": [],
-    "recommended_strategy": "Secuencia efectiva detectada: spatial.network_trace. Próximo arranque recomendado: spatial.network_trace."
+    "recommended_strategy": "Effective sequence detected: spatial.network_trace. Recommended next start: spatial.network_trace."
   },
   "created_at": "2026-03-20T13:00:00+01:00",
   "started_at": "2026-03-20T13:00:01+01:00",
@@ -678,25 +678,25 @@ Devuelve el run serializado con resultado final, verificaciones, planes, outputs
 
 ---
 
-## 6) Ejecutar un run
+## 6) Execute a run
 
-Lanza la ejecución del run ya creado.
+Starts the execution of an already created run.
 
 ```http
 POST /api/runs/{id}/execute/
 ```
 
-Si el run ya se está ejecutando responde `409`. Un run que lleva más de `AGENTS_RUN_STALE_AFTER_S` segundos (900) en `running` se da por colgado y se puede volver a lanzar.
+If the run is already executing, it responds with `409`. A run that has been in `running` for more than `AGENTS_RUN_STALE_AFTER_S` seconds (900) is considered hung and can be launched again.
 
-### En segundo plano
+### In the background
 
 ```http
 POST /api/runs/{id}/execute/?async=true
 ```
 
-Responde `202` al momento con el run en `running` y lo ejecuta en un hilo del proceso. También vale `{"async": true}` en el cuerpo. Con `AGENTS_ASYNC_MAX_RUNS` (4) runs ya en marcha responde `429`.
+Responds with `202` immediately, with the run in `running`, and executes it in a thread of the process. `{"async": true}` in the body also works. With `AGENTS_ASYNC_MAX_RUNS` (4) runs already in progress, it responds with `429`.
 
-El avance se sondea con:
+Progress is polled with:
 
 ```http
 GET /api/runs/{id}/progress/?after=<idx>
@@ -717,15 +717,15 @@ GET /api/runs/{id}/progress/?after=<idx>
 }
 ```
 
-- `steps` trae solo los pasos con `idx` mayor que `after`, sin entradas ni salidas (para eso está `/steps/`). Pasa el `last_idx` recibido como `after` en la siguiente llamada.
-- Los pasos se registran al terminar cada uno. Con `done: true` el run ha acabado: `final_text` va relleno y el resultado completo está en `GET /api/runs/{id}/`.
-- Los hilos mueren con el proceso: tras un reinicio el run se queda en `running` hasta que caduca y se relanza. Para cargas largas o varios workers hace falta una cola externa.
+- `steps` holds only the steps with an `idx` greater than `after`, without inputs or outputs (that is what `/steps/` is for). Pass the received `last_idx` as `after` in the next call.
+- Steps are recorded as each one finishes. With `done: true` the run has finished: `final_text` is filled in and the full result is in `GET /api/runs/{id}/`.
+- Threads die with the process: after a restart the run stays in `running` until it expires and is relaunched. Long workloads or multiple workers require an external queue.
 
 ### Response
 
-Sin `async`, devuelve el mismo serializer enriquecido del run, ya actualizado tras la ejecución.
+Without `async`, it returns the same enriched run serializer, already updated after the execution.
 
-Ejemplo resumido de caso verificado:
+Summarized example of a verified case:
 
 ```json
 {
@@ -736,7 +736,7 @@ Ejemplo resumido de caso verificado:
   "status": "succeeded",
   "output_json": {
     "ok": true,
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos",
+    "goal": "Check whether a valid network route exists between two points",
     "plan": {
       "steps": [
         {
@@ -765,7 +765,7 @@ Ejemplo resumido de caso verificado:
         }
       ]
     },
-    "final_text": "Se encontró una ruta válida.",
+    "final_text": "A valid route was found.",
     "plan_history": [
       {
         "label": "initial",
@@ -814,7 +814,7 @@ Ejemplo resumido de caso verificado:
         },
         "verification": {
           "status": "verified",
-          "target": "Comprobar si path_found es true",
+          "target": "Check whether path_found is true",
           "criteria": {
             "path": "data.path_found",
             "equals": true
@@ -843,7 +843,7 @@ Ejemplo resumido de caso verificado:
       }
     }
   },
-  "final_text": "Se encontró una ruta válida.",
+  "final_text": "A valid route was found.",
   "verification_summary": {
     "verified": [
       {
@@ -876,7 +876,7 @@ Ejemplo resumido de caso verificado:
 }
 ```
 
-Ejemplo resumido de caso refutado con replan registrado:
+Summarized example of a refuted case with a recorded replan:
 
 ```json
 {
@@ -887,7 +887,7 @@ Ejemplo resumido de caso refutado con replan registrado:
   "status": "succeeded",
   "output_json": {
     "ok": true,
-    "goal": "Traza una ruta de red entre dos puntos desconectados",
+    "goal": "Trace a network route between two disconnected points",
     "replan_count": 1,
     "executed_outputs": [
       {
@@ -903,7 +903,7 @@ Ejemplo resumido de caso refutado con replan registrado:
         },
         "verification": {
           "status": "refuted",
-          "target": "Comprobar si path_found es true",
+          "target": "Check whether path_found is true",
           "criteria": {
             "path": "data.path_found",
             "equals": true
@@ -957,13 +957,13 @@ Ejemplo resumido de caso refutado con replan registrado:
 
 ---
 
-## 7) Obtener pasos persistidos de un run
+## 7) Get the persisted steps of a run
 
 ```http
 GET /api/runs/{id}/steps/
 ```
 
-Devuelve los `RunStep` guardados en base de datos.
+Returns the `RunStep` records stored in the database.
 
 ### Response
 
@@ -993,7 +993,7 @@ Devuelve los `RunStep` guardados en base de datos.
     "kind": "llm",
     "name": "llm.plan",
     "input_json": {
-      "goal": "Comprueba si existe una ruta de red válida entre dos puntos",
+      "goal": "Check whether a valid network route exists between two points",
       "execution_context": {}
     },
     "output_json": {
@@ -1017,26 +1017,26 @@ Devuelve los `RunStep` guardados en base de datos.
 
 ---
 
-## 8) Obtener trace completo de un run
+## 8) Get the full trace of a run
 
 ```http
 GET /api/runs/{id}/trace/
 ```
 
-Este endpoint es el más útil para debugging, observabilidad e integración avanzada.
+This endpoint is the most useful one for debugging, observability and advanced integration.
 
-Incluye:
+It includes:
 
-* metadatos del run
-* steps persistidos
-* trace agregado
-* plan final
-* historial de replans
-* outputs ejecutados
-* resumen de verificaciones
-* métricas agregadas
-* memoria persistida del run
-* episodio derivado
+* run metadata
+* persisted steps
+* aggregated trace
+* final plan
+* replan history
+* executed outputs
+* verification summary
+* aggregated metrics
+* persisted run memory
+* derived episode
 
 ### Response
 
@@ -1048,12 +1048,12 @@ Incluye:
   "user": 7,
   "status": "succeeded",
   "input_json": {
-    "goal": "ejecución completa API"
+    "goal": "full API execution"
   },
   "output_json": {
     "ok": true
   },
-  "final_text": "síntesis desde API",
+  "final_text": "synthesis from API",
   "error": "",
   "created_at": "2026-03-20T13:48:27.355458+01:00",
   "started_at": "2026-03-20T13:48:27.358430+01:00",
@@ -1078,7 +1078,7 @@ Incluye:
     }
   ],
   "trace": {
-    "goal": "ejecución completa API",
+    "goal": "full API execution",
     "plan": {
       "steps": [
         {
@@ -1130,8 +1130,8 @@ Incluye:
           "id": "s1",
           "tool": "spatial.network_trace",
           "ok": true,
-          "hypothesis": "Existe una ruta de red válida entre ambos puntos",
-          "target": "Comprobar si path_found es true",
+          "hypothesis": "A valid network route exists between both points",
+          "target": "Check whether path_found is true",
           "criteria": {
             "path": "data.path_found",
             "equals": true
@@ -1186,28 +1186,28 @@ Incluye:
 
 ---
 
-# Sesiones multi-turno
+# Multi-turn sessions
 
-GeoAgents soporta conversaciones multi-turno mediante el campo `session_id` en el Run. Cuando varios runs comparten el mismo `session_id`, el planner recibe automáticamente un resumen condensado de los últimos turnos de la sesión como contexto adicional.
+GeoAgents supports multi-turn conversations through the `session_id` field on the Run. When several runs share the same `session_id`, the planner automatically receives a condensed summary of the latest turns of the session as additional context.
 
-## Cómo funciona
+## How it works
 
-1. El cliente genera o reutiliza un `session_id` (cualquier string hasta 64 caracteres).
-2. Cada run se crea con ese `session_id`.
-3. Al planificar, el runner recupera los últimos runs `succeeded` con ese `session_id` (hasta 5, los más recientes) y los resume en un `session_context`.
-4. El planner puede referenciar el contexto previo para evitar repetir análisis, refinar resultados anteriores o contextualizar la nueva consulta.
+1. The client generates or reuses a `session_id` (any string up to 64 characters).
+2. Each run is created with that `session_id`.
+3. When planning, the runner retrieves the latest `succeeded` runs with that `session_id` (up to 5, the most recent ones) and summarizes them in a `session_context`.
+4. The planner can reference the previous context to avoid repeating analyses, refine earlier results or put the new query in context.
 
-## Ejemplo: conversación de dos turnos
+## Example: two-turn conversation
 
-**Turno 1** — exploración general:
+**Turn 1** — general exploration:
 
 ```json
 POST /api/runs/
 {
   "agent": 1,
-  "session_id": "conv-usuario-42",
+  "session_id": "conv-user-42",
   "input_json": {
-    "goal": "¿Qué elementos hay en esta zona?",
+    "goal": "What features are in this area?",
     "map_context": {
       "bbox": {"west": -6.06, "south": 37.32, "east": -6.05, "north": 37.33},
       "zoom": 18
@@ -1216,18 +1216,18 @@ POST /api/runs/
 }
 ```
 
-Tras ejecutar, `final_text` devuelve algo como:
-> "En la zona se detectaron 3 puntos de tipo A y 1 polígono de tipo B."
+After execution, `final_text` returns something like:
+> "3 type A points and 1 type B polygon were detected in the area."
 
-**Turno 2** — pregunta de seguimiento en la misma sesión:
+**Turn 2** — follow-up question in the same session:
 
 ```json
 POST /api/runs/
 {
   "agent": 1,
-  "session_id": "conv-usuario-42",
+  "session_id": "conv-user-42",
   "input_json": {
-    "goal": "¿Los puntos de tipo A intersectan con el polígono detectado antes?",
+    "goal": "Do the type A points intersect the polygon detected earlier?",
     "map_context": {
       "bbox": {"west": -6.06, "south": 37.32, "east": -6.05, "north": 37.33},
       "zoom": 18
@@ -1236,39 +1236,39 @@ POST /api/runs/
 }
 ```
 
-El planner recibe en su prompt el historial condensado del turno 1:
+The planner receives the condensed history of turn 1 in its prompt:
 
 ```json
 "session_context": [
   {
     "run_id": 10,
-    "goal": "¿Qué elementos hay en esta zona?",
-    "final_text": "En la zona se detectaron 3 puntos de tipo A y 1 polígono de tipo B.",
+    "goal": "What features are in this area?",
+    "final_text": "3 type A points and 1 type B polygon were detected in the area.",
     "tools_used": ["spatial.query_layer", "spatial.context_pack"]
   }
 ]
 ```
 
-Con esa información, el planner puede interpretar "los puntos de tipo A" y "el polígono detectado antes" sin necesidad de contexto adicional del cliente.
+With that information, the planner can interpret "the type A points" and "the polygon detected earlier" without needing additional context from the client.
 
-## Notas
+## Notes
 
-* Un run sin `session_id` se trata como una consulta independiente.
-* El historial se limita a los últimos 5 runs con `status = succeeded` del mismo agente y misma sesión.
-* El resumen de `final_text` se trunca a 500 caracteres por turno para no saturar el prompt.
-* El `session_id` no tiene semántica interna para el servidor: es un identificador opaco definido por el cliente.
+* A run without a `session_id` is treated as an independent query.
+* The history is limited to the latest 5 runs with `status = succeeded` for the same agent and the same session.
+* The `final_text` summary is truncated to 500 characters per turn to avoid saturating the prompt.
+* The `session_id` has no internal semantics for the server: it is an opaque identifier defined by the client.
 
 ---
 
-# Modelo de entrada habitual
+# Usual input model
 
-La API no impone un shape único más allá de `input_json`, pero el caso típico es:
+The API does not impose a single shape beyond `input_json`, but the typical case is:
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "Traza una ruta por la red",
+    "goal": "Trace a route through the network",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -1282,13 +1282,13 @@ La API no impone un shape único más allá de `input_json`, pero el caso típic
 }
 ```
 
-Para network trace, el shape recomendable es:
+For network trace, the recommended shape is:
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "Traza una ruta de red entre dos puntos",
+    "goal": "Trace a network route between two points",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -1312,13 +1312,13 @@ Para network trace, el shape recomendable es:
 }
 ```
 
-También puede usarse un `tool_call` directo dentro de `input_json` si el runner lo soporta para ejecución directa de una tool:
+A direct `tool_call` can also be used inside `input_json` if the runner supports it for direct execution of a tool:
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "forzar trace refutado",
+    "goal": "force refuted trace",
     "tool_call": {
       "name": "spatial.network_trace",
       "args": {
@@ -1347,19 +1347,19 @@ También puede usarse un `tool_call` directo dentro de `input_json` si el runner
 
 ---
 
-# Semántica del trace
+# Trace semantics
 
 ## plan
 
-Contiene el plan finalmente ejecutado.
+Contains the plan that was finally executed.
 
 ## plan_history
 
-Guarda el historial de planes, incluyendo el inicial y los posibles replans.
+Stores the plan history, including the initial plan and any replans.
 
 ## executed_outputs
 
-Lista de pasos tool ejecutados con:
+List of executed tool steps with:
 
 * `id`
 * `name`
@@ -1375,20 +1375,20 @@ Lista de pasos tool ejecutados con:
 
 ## verification_summary
 
-Agrupa los resultados por estado:
+Groups the results by status:
 
 * `verified`
 * `refuted`
 * `inconclusive`
 * `not_evaluated`
 
-e incluye un bloque `counts`.
+and includes a `counts` block.
 
 ## run_memory
 
-Memoria operacional persistida del run. Resume la ejecución en una estructura útil para filtrado, recuperación y analítica.
+Persisted operational memory of the run. It summarizes the execution in a structure that is useful for filtering, retrieval and analytics.
 
-Campos habituales:
+Common fields:
 
 * `normalized_goal`
 * `goal_signature`
@@ -1409,9 +1409,9 @@ Campos habituales:
 
 ## episode
 
-Memoria episódica derivada de la ejecución. Resume el patrón de resolución del agente y el resultado final de la hipótesis.
+Episodic memory derived from the execution. It summarizes the agent's resolution pattern and the final result of the hypothesis.
 
-Campos habituales:
+Common fields:
 
 * `normalized_goal`
 * `goal_signature`
@@ -1432,7 +1432,7 @@ Campos habituales:
 
 ## stats
 
-Métricas agregadas del run:
+Aggregated metrics of the run:
 
 * `tool_steps_executed`
 * `total_attempts`
@@ -1441,28 +1441,28 @@ Métricas agregadas del run:
 
 ---
 
-# Aislamiento por usuario
+# Per-user isolation
 
-El recurso `runs` está filtrado por usuario autenticado, por lo que cada usuario solo puede listar y acceder a sus propios runs.
+The `runs` resource is filtered by authenticated user, so each user can only list and access their own runs.
 
-Las operaciones sobre runs ajenos deben responder `404`.
+Operations on other users' runs must respond with `404`.
 
 ---
 
-# Ejemplo de integración en JavaScript
+# JavaScript integration example
 
 ```javascript
 const createRes = await fetch("/api/runs/", {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
-    "Authorization": "Token TU_TOKEN"
+    "Authorization": "Token YOUR_TOKEN"
   },
   body: JSON.stringify({
     agent: 1,
-    session_id: "conv-usuario-42",   // opcional, para conversaciones multi-turno
+    session_id: "conv-user-42",   // optional, for multi-turn conversations
     input_json: {
-      goal: "Traza una ruta por la red",
+      goal: "Trace a route through the network",
       map_context: {
         bbox: {
           west: -6.06,
@@ -1481,13 +1481,13 @@ const run = await createRes.json();
 await fetch(`/api/runs/${run.id}/execute/`, {
   method: "POST",
   headers: {
-    "Authorization": "Token TU_TOKEN"
+    "Authorization": "Token YOUR_TOKEN"
   }
 });
 
 const traceRes = await fetch(`/api/runs/${run.id}/trace/`, {
   headers: {
-    "Authorization": "Token TU_TOKEN"
+    "Authorization": "Token YOUR_TOKEN"
   }
 });
 
@@ -1497,13 +1497,13 @@ console.log(trace);
 
 ---
 
-# Ejemplo de integración en Python
+# Python integration example
 
 ```python
 import requests
 
-BASE = "http://localhost:8000/api/agents"
-TOKEN = "TU_TOKEN"
+BASE = "http://localhost:8000/api"
+TOKEN = "YOUR_TOKEN"
 
 headers = {
     "Authorization": f"Token {TOKEN}",
@@ -1515,9 +1515,9 @@ create_resp = requests.post(
     headers=headers,
     json={
         "agent": 1,
-        "session_id": "conv-usuario-42",   # opcional, para conversaciones multi-turno
+        "session_id": "conv-user-42",   # optional, for multi-turn conversations
         "input_json": {
-            "goal": "Traza una ruta por la red",
+            "goal": "Trace a route through the network",
             "map_context": {
                 "bbox": {
                     "west": -6.06,
@@ -1550,108 +1550,108 @@ print(trace_resp.json())
 
 ---
 
-# Buenas prácticas
+# Best practices
 
-* enviar `map_context.bbox` cuando el análisis sea espacial
-* enviar `zoom` si está disponible
-* para trazados de red, enviar también `trace_context.start_point` y `trace_context.end_point`
-* usar `session_id` para agrupar runs relacionados en una conversación multi-turno; el planner recibirá historial automático
-* no asumir que crear un run implica ejecutarlo
-* usar `trace` para debugging y observabilidad
-* usar `steps` cuando se quiera inspeccionar el log persistido
-* apoyarse en `verification_summary` para evaluar si una hipótesis quedó confirmada o refutada
-* apoyarse en `run_memory` y `episode` para recuperación, analítica y ranking de estrategias
-* tratar `final_text` como síntesis final, no como sustituto del detalle técnico del trace
+* send `map_context.bbox` when the analysis is spatial
+* send `zoom` if it is available
+* for network traces, also send `trace_context.start_point` and `trace_context.end_point`
+* use `session_id` to group related runs into a multi-turn conversation; the planner will receive the history automatically
+* do not assume that creating a run implies executing it
+* use `trace` for debugging and observability
+* use `steps` when you want to inspect the persisted log
+* rely on `verification_summary` to assess whether a hypothesis was confirmed or refuted
+* rely on `run_memory` and `episode` for retrieval, analytics and strategy ranking
+* treat `final_text` as the final synthesis, not as a substitute for the technical detail of the trace
 
 ---
 
-# Errores esperables
+# Expected errors
 
 ## 400 Bad Request
 
-Payload inválido o datos insuficientes.
+Invalid payload or insufficient data.
 
 ## 401 Unauthorized / 403 Forbidden
 
-Autenticación ausente o no válida.
+Missing or invalid authentication.
 
 ## 404 Not Found
 
-Run inexistente o perteneciente a otro usuario.
+The run does not exist or belongs to another user.
 
 ## 500 / failed run
 
-Error interno durante planificación, ejecución de tools o síntesis. En esos casos, el run puede quedar con:
+Internal error during planning, tool execution or synthesis. In those cases, the run may end up with:
 
 ```json
 {
   "status": "failed",
-  "error": "mensaje de error"
+  "error": "error message"
 }
 ```
 
 ---
 
-# Resumen
+# Summary
 
-La API de GeoAgents no solo expone agentes y ejecuciones, sino también memoria persistente de comportamiento del agente. Esto permite:
+The GeoAgents API exposes not only agents and runs, but also persistent memory of the agent's behavior. This makes it possible to:
 
-* ejecutar y auditar runs
-* inspeccionar planes y replans
-* verificar hipótesis con trazabilidad
-* recuperar ejecuciones pasadas por criterios semánticos
-* analizar estrategias exitosas y fallidas
-* mantener conversaciones multi-turno con contexto acumulado mediante `session_id`
-* construir observabilidad real sobre agentes GIS y no GIS
+* execute and audit runs
+* inspect plans and replans
+* verify hypotheses with traceability
+* retrieve past runs by semantic criteria
+* analyze successful and failed strategies
+* hold multi-turn conversations with accumulated context through `session_id`
+* build real observability over GIS and non-GIS agents
 
 ---
 
-# Seguridad y acceso
+# Security and access
 
-## Propiedad de agentes
+## Agent ownership
 
-- `Agent.owner` es el usuario que creó el agente por API. Los agentes sin propietario son compartidos.
-- **Usar** un agente (verlo, lanzar runs, pintar sus capas): su propietario, el staff y, si no tiene propietario, cualquier usuario autenticado.
-- **Modificar / borrar / inspeccionar**: solo el propietario o el staff. Un agente sin propietario solo lo modifica el staff.
-- La respuesta incluye `owner` y `can_manage`.
+- `Agent.owner` is the user who created the agent through the API. Agents without an owner are shared.
+- **Use** an agent (view it, launch runs, render its layers): its owner, staff and, if it has no owner, any authenticated user.
+- **Modify / delete / inspect**: only the owner or staff. An agent without an owner can only be modified by staff.
+- The response includes `owner` and `can_manage`.
 
-## Credenciales GIS
+## GIS credentials
 
-- `gis_db_connections[].password` **nunca** se devuelve. En su lugar llega `has_password: true|false`.
-- Quien no puede gestionar el agente solo ve `alias`, `schema` e `is_default` de cada conexión.
-- Al actualizar, una conexión sin `password` conserva la guardada **solo si** no cambian `host`, `port`, `db_name` ni `user`. Si cambia el destino hay que reenviar la contraseña.
+- `gis_db_connections[].password` is **never** returned. `has_password: true|false` is sent instead.
+- Users who cannot manage the agent only see `alias`, `schema` and `is_default` for each connection.
+- On update, a connection without `password` keeps the stored one **only if** `host`, `port`, `db_name` and `user` do not change. If the target changes, the password must be sent again.
 
-## Resultado en el mapa (`map_selection`)
+## Result on the map (`map_selection`)
 
-El LLM no escribe SQL. Al terminar un run, el runner guarda en `output_json.map_selection` qué resaltar, sacado de los resultados de las tools:
+The LLM does not write SQL. When a run finishes, the runner stores in `output_json.map_selection` what to highlight, taken from the tool results:
 
 ```json
 {
   "layers": [
-    {"layer": "arquetas", "role": "source", "ids": ["7"]},
-    {"layer": "portales", "role": "result", "ids": ["12", "15"]}
+    {"layer": "manholes", "role": "source", "ids": ["7"]},
+    {"layer": "entrances", "role": "result", "ids": ["12", "15"]}
   ],
   "features": [],
   "truncated": false
 }
 ```
 
-- `role`: `result` (lo que responde a la pregunta), `source` (de dónde se parte), `neighbor` (el otro lado de una relación). Un paso cuyo resultado alimenta a otro paso pasa de `result` a `source`.
-- `features`: geometrías de apoyo calculadas por las tools (líneas `connection` entre vecinos más cercanos, puntos de inicio y fin de una ruta).
-- Máximo 500 ids por capa y rol; si se recorta, `truncated: true`.
-- `GET /api/runs/{id}/geojson/` devuelve la `FeatureCollection`: busca cada capa en el catálogo **actual** del agente y lee sus geometrías por id, con los ids como parámetros, en una transacción `READ ONLY` con `statement_timeout`. Cada feature lleva `fid`, `layer` y `_feature_type` (el rol). Límite total: `AGENTS_FINAL_GEOJSON_LIMIT` (500).
-- Sin nada que resaltar devuelve una colección vacía. En runs anteriores a este cambio la selección se calcula de sus pasos; su `final_sql` no se ejecuta.
-- Las conexiones GIS de agentes abren la sesión en solo lectura y con `statement_timeout` (`AGENTS_GIS_STATEMENT_TIMEOUT_MS`, `AGENTS_GIS_SESSION_GUARDS`).
+- `role`: `result` (what answers the question), `source` (the starting point), `neighbor` (the other side of a relationship). A step whose result feeds another step changes from `result` to `source`.
+- `features`: supporting geometries computed by the tools (`connection` lines between nearest neighbors, start and end points of a route).
+- Maximum of 500 ids per layer and role; if it is cut, `truncated: true`.
+- `GET /api/runs/{id}/geojson/` returns the `FeatureCollection`: it looks up each layer in the agent's **current** catalog and reads its geometries by id, with the ids as parameters, in a `READ ONLY` transaction with `statement_timeout`. Each feature carries `fid`, `layer` and `_feature_type` (the role). Total limit: `AGENTS_FINAL_GEOJSON_LIMIT` (500).
+- With nothing to highlight, it returns an empty collection. For runs created before this change, the selection is computed from their steps; the same happens for runs that call one tool directly (`tool_call`).
+- Agent GIS connections open the session in read-only mode and with `statement_timeout` (`AGENTS_GIS_STATEMENT_TIMEOUT_MS`, `AGENTS_GIS_SESSION_GUARDS`).
 
 ---
 
-# Visor: teselas vectoriales (MVT)
+# Viewer: vector tiles (MVT)
 
-El visor pinta las capas con teselas vectoriales, siguiendo el modelo de aGIS: el servidor decide qué se pinta y cómo, y el frontend solo añade a MapLibre lo que recibe.
+The viewer renders the layers with vector tiles, following the aGIS model: the server decides what is rendered and how, and the frontend only adds to MapLibre what it receives.
 
 ## GET /api/gis/mvt/bridge/?agent_id=<id>
 
-Contrato de render del catálogo del agente (`agent_id=0` o ausente: catálogo global de settings).
+Render contract for the agent's catalog (`agent_id=0` or absent: global catalog from settings).
 
 ```json
 {
@@ -1659,29 +1659,29 @@ Contrato de render del catálogo del agente (`agent_id=0` o ausente: catálogo g
   "max_zoom": 18,
   "layers": [
     {
-      "name": "parcelas",
+      "name": "parcels",
       "geometry_kind": "polygon",
       "color": "#6366f1",
-      "source_layer": "parcelas",
-      "tile_url_template": "/api/gis/tiles/3/parcelas/{z}/{x}/{y}.mvt",
+      "source_layer": "parcels",
+      "tile_url_template": "/api/gis/tiles/3/parcels/{z}/{x}/{y}.mvt",
       "style_layers": [
-        {"id": "ui-mvt-parcelas-fill", "type": "fill", "source-layer": "parcelas", "minzoom": 13, "paint": {"...": "..."}},
-        {"id": "ui-mvt-parcelas-outline", "type": "line", "source-layer": "parcelas", "minzoom": 13, "paint": {"...": "..."}}
+        {"id": "ui-mvt-parcels-fill", "type": "fill", "source-layer": "parcels", "minzoom": 13, "paint": {"...": "..."}},
+        {"id": "ui-mvt-parcels-outline", "type": "line", "source-layer": "parcels", "minzoom": 13, "paint": {"...": "..."}}
       ]
     }
   ]
 }
 ```
 
-Las capas llegan en orden de pintado (polígonos, líneas, puntos). Cada `style_layers[]` es una capa MapLibre completa salvo `source`, que pone el cliente.
+The layers arrive in render order (polygons, lines, points). Each `style_layers[]` entry is a complete MapLibre layer except for `source`, which the client sets.
 
 ## GET /api/gis/tiles/<agent_id>/<layer>/<z>/<x>/<y>.mvt
 
-Tesela de una capa (`application/vnd.mapbox-vector-tile`). Requiere la misma autenticación que el resto de la API (el visor añade `Authorization: Token …` con `transformRequest`).
+Tile of a layer (`application/vnd.mapbox-vector-tile`). It requires the same authentication as the rest of the API (the viewer adds `Authorization: Token …` with `transformRequest`).
 
-- `204` si la tesela está vacía o `z` es menor que `GIS_MVT_MIN_ZOOM`.
-- Cada feature lleva `fid` (id como texto) y hasta `GIS_MVT_MAX_FIELDS` atributos de `fields`, como texto de 200 caracteres máximo.
-- Máximo `GIS_MVT_TILE_MAX_FEATURES` features por tesela y capa (0 = sin límite).
-- La geometría se reproyecta a 3857 desde el SRID de la capa; el filtro espacial usa el SRID nativo para aprovechar su índice GiST.
+- `204` if the tile is empty or `z` is lower than `GIS_MVT_MIN_ZOOM`.
+- Each feature carries `fid` (id as text) and up to `GIS_MVT_MAX_FIELDS` attributes from `fields`, as text of at most 200 characters.
+- Maximum of `GIS_MVT_TILE_MAX_FEATURES` features per tile and layer (0 = no limit).
+- The geometry is reprojected to 3857 from the layer's SRID; the spatial filter uses the native SRID to take advantage of its GiST index.
 
-`GET /api/gis/features/` (GeoJSON por bbox) sigue disponible, pero el visor ya no lo usa.
+`GET /api/gis/features/` (GeoJSON by bbox) is still available, but the viewer no longer uses it.

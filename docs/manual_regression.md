@@ -1,50 +1,50 @@
 # GeoAgents Manual Regression / Demo Guide
 
-Este documento define una batería manual pequeña y estable para:
+This document defines a small, stable manual test set for:
 
-- demos del framework
-- QA funcional
-- onboarding técnico
-- validación rápida tras cambios en planner, runner, serializers o API
+- framework demos
+- functional QA
+- technical onboarding
+- quick validation after changes to the planner, runner, serializers or API
 
-La idea es comprobar no solo que el run termina, sino que el contrato externo sigue siendo consistente y que el `trace` refleja bien el comportamiento del agente.
+The idea is to check not only that the run finishes, but that the external contract stays consistent and that the `trace` accurately reflects the agent's behavior.
 
 ---
 
-# Preparación
+# Setup
 
-## Requisitos
+## Requirements
 
-- servidor Django levantado
-- autenticación disponible
-- al menos un `Agent` activo
-- datasets demo cargados
-- endpoints API accesibles
+- Django server running
+- authentication available
+- at least one active `Agent`
+- demo datasets loaded
+- API endpoints reachable
 
-## Base URL de ejemplo
-
-```text
-http://localhost:8000/api/agents
-````
-
-## Header de autenticación
+## Example base URL
 
 ```text
-Authorization: Token TU_TOKEN
+http://localhost:8000/api
+```
+
+## Authentication header
+
+```text
+Authorization: Token YOUR_TOKEN
 Content-Type: application/json
 ```
 
 ---
 
-# Flujo manual estándar
+# Standard manual flow
 
-Cada caso se valida con este flujo:
+Each case is validated with this flow:
 
-1. crear run
-2. ejecutar run
-3. consultar run
-4. consultar trace
-5. validar salida final y contrato
+1. create the run
+2. execute the run
+3. fetch the run
+4. fetch the trace
+5. validate the final output and the contract
 
 Endpoints:
 
@@ -58,22 +58,22 @@ GET  /api/runs/{id}/steps/
 
 ---
 
-# Caso 1 — Consulta simple de capa
+# Case 1 — Simple layer query
 
-## Objetivo
+## Goal
 
-Validar el caso mínimo de exploración de capa.
+Validate the minimal layer exploration case.
 
-Comprueba:
+It checks:
 
-* creación y ejecución correcta del run
-* plan simple de una única tool
-* `executed_outputs` estable
-* `trace` sin replan
+* the run is created and executed correctly
+* a simple plan with a single tool
+* stable `executed_outputs`
+* `trace` with no replan
 
-## Payload de entrada
+## Input payload
 
-Archivo recomendado:
+Recommended file:
 
 ```text
 examples/01_simple_layer_query.json
@@ -85,7 +85,7 @@ Payload:
 {
   "agent": 1,
   "input_json": {
-    "goal": "Explora la capa de puntos dentro de esta zona",
+    "goal": "Explore the points layer within this area",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -99,11 +99,11 @@ Payload:
 }
 ```
 
-## Respuesta esperada
+## Expected response
 
-### Al crear el run
+### When creating the run
 
-Esperado:
+Expected:
 
 * HTTP `201`
 * `status = "queued"`
@@ -111,19 +111,19 @@ Esperado:
 * `plan_history = []`
 * `executed_outputs = []`
 
-### Al ejecutar el run
+### When executing the run
 
-Esperado:
+Expected:
 
 * HTTP `200`
 * `status = "succeeded"`
-* `final_text` no vacío
+* non-empty `final_text`
 * `replan_count = 0`
-* al menos un elemento en `executed_outputs`
+* at least one item in `executed_outputs`
 
-### Forma esperada del plan
+### Expected plan shape
 
-El plan debería ser parecido a esto:
+The plan should look similar to this:
 
 ```json
 {
@@ -140,36 +140,36 @@ El plan debería ser parecido a esto:
 }
 ```
 
-No hace falta exigir igualdad exacta, pero sí:
+Exact equality is not required, but the following is:
 
-* un solo step tool
+* a single tool step
 * `name = "spatial.query_layer"`
-* último step `final`
+* last step is `final`
 
-## Qué mirar en trace
+## What to check in trace
 
-Consultar:
+Request:
 
 ```text
 GET /api/runs/{id}/trace/
 ```
 
-Validaciones mínimas:
+Minimum validations:
 
 ### `trace.plan`
 
-* existe
-* contiene un step `spatial.query_layer`
+* exists
+* contains a `spatial.query_layer` step
 
 ### `trace.plan_history`
 
-* existe
-* longitud esperada: `1`
-* etiqueta esperada: `initial`
+* exists
+* expected length: `1`
+* expected label: `initial`
 
 ### `trace.replan_count`
 
-Esperado:
+Expected:
 
 ```text
 0
@@ -177,7 +177,7 @@ Esperado:
 
 ### `trace.executed_outputs[0]`
 
-Debe contener claramente:
+It must clearly contain:
 
 * `id`
 * `type`
@@ -189,7 +189,7 @@ Debe contener claramente:
 * `verification.status`
 * `verification.reason`
 
-Contrato mínimo esperado:
+Minimum expected contract:
 
 ```json
 {
@@ -207,29 +207,29 @@ Contrato mínimo esperado:
 
 ### `trace.stats`
 
-Esperado:
+Expected:
 
 * `tool_steps_executed = 1`
 * `total_attempts >= 1`
 
 ---
 
-# Caso 2 — Workflow multi-tool con referencias
+# Case 2 — Multi-tool workflow with references
 
-## Objetivo
+## Goal
 
-Validar encadenamiento de pasos y resolución de referencias `$step:...`.
+Validate step chaining and resolution of `$step:...` references.
 
-Comprueba:
+It checks:
 
-* plan multi-step
-* dependencia explícita entre pasos
-* uso de output de un paso anterior
-* contrato de `resolved_args`
+* multi-step plan
+* explicit dependency between steps
+* use of the output of a previous step
+* `resolved_args` contract
 
-## Payload de entrada
+## Input payload
 
-Archivo recomendado:
+Recommended file:
 
 ```text
 examples/02_multi_tool_with_references.json
@@ -241,7 +241,7 @@ Payload:
 {
   "agent": 1,
   "input_json": {
-    "goal": "Busca elementos cercanos al primer punto detectado dentro de esta zona",
+    "goal": "Find elements near the first point detected within this area",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -255,20 +255,20 @@ Payload:
 }
 ```
 
-## Respuesta esperada
+## Expected response
 
-### Al ejecutar el run
+### When executing the run
 
-Esperado:
+Expected:
 
 * HTTP `200`
 * `status = "succeeded"`
-* `executed_outputs` con al menos dos steps
-* `final_text` no vacío
+* `executed_outputs` with at least two steps
+* non-empty `final_text`
 
-### Forma esperada del plan
+### Expected plan shape
 
-Debe existir un flujo parecido a:
+There must be a flow similar to:
 
 ```json
 {
@@ -291,44 +291,44 @@ Debe existir un flujo parecido a:
 }
 ```
 
-No hace falta que sea exacto al milímetro, pero sí debe cumplirse:
+It does not need to match down to the last detail, but the following must hold:
 
-* primer step tool de exploración
-* segundo step tool dependiente del primero
-* `depends_on = ["s1"]` o equivalente según ids reales
-* uso de referencia entre pasos
+* first tool step is an exploration step
+* second tool step depends on the first
+* `depends_on = ["s1"]` or the equivalent for the actual ids
+* a reference between steps is used
 
-## Qué mirar en trace
+## What to check in trace
 
 ### `trace.plan.steps`
 
-Validar que existen al menos dos tools.
+Validate that there are at least two tools.
 
 ### `trace.executed_outputs`
 
-Validar:
+Validate:
 
-* longitud mínima `2`
-* primer step con `name = spatial.query_layer`
-* segundo step con `name = spatial.nearby`
+* minimum length `2`
+* first step with `name = spatial.query_layer`
+* second step with `name = spatial.nearby`
 
 ### `trace.executed_outputs[1].depends_on`
 
-Esperado:
+Expected:
 
 ```json
 ["s1"]
 ```
 
-o el id equivalente del paso previo.
+or the equivalent id of the previous step.
 
 ### `trace.executed_outputs[1].resolved_args`
 
-Aquí está una de las comprobaciones más importantes.
+This is one of the most important checks.
 
-Debe verse que el argumento `point` ya no contiene la referencia textual, sino el valor resuelto.
+The `point` argument must no longer contain the textual reference, but the resolved value.
 
-Esperado conceptualmente:
+Conceptually expected:
 
 ```json
 {
@@ -341,7 +341,7 @@ Esperado conceptualmente:
 }
 ```
 
-No debe quedar esto:
+This must not remain:
 
 ```text
 $step:s1.data.features.0.centroid
@@ -349,12 +349,12 @@ $step:s1.data.features.0.centroid
 
 ### `trace.verification_summary`
 
-Debe existir siempre, incluso si los pasos no tenían criteria complejos.
+It must always exist, even if the steps had no complex criteria.
 
-Comprobar que:
+Check that:
 
-* existe `counts`
-* los estados están presentes:
+* `counts` exists
+* the statuses are present:
 
   * `verified`
   * `refuted`
@@ -363,22 +363,22 @@ Comprobar que:
 
 ---
 
-# Caso 3 — Hipótesis refutada con replan
+# Case 3 — Refuted hypothesis with replan
 
-## Objetivo
+## Goal
 
-Validar ciclo de verificación y replan básico.
+Validate the basic verification and replan cycle.
 
-Comprueba:
+It checks:
 
 * `success_criteria`
-* estado `refuted`
-* incremento de `replan_count`
-* existencia de más de un plan en `plan_history`
+* `refuted` status
+* `replan_count` increment
+* more than one plan in `plan_history`
 
-## Payload de entrada
+## Input payload
 
-Archivo recomendado:
+Recommended file:
 
 ```text
 examples/03_refuted_hypothesis_with_replan.json
@@ -390,7 +390,7 @@ Payload:
 {
   "agent": 1,
   "input_json": {
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos y, si no existe, inspecciona la red disponible en la zona",
+    "goal": "Check whether a valid network route exists between two points and, if it does not, inspect the network available in the area",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -404,26 +404,26 @@ Payload:
 }
 ```
 
-## Respuesta esperada
+## Expected response
 
-Este caso tiene una aclaración importante:
+This case comes with an important caveat:
 
-El replan real depende del dataset o del entorno de prueba. En entorno demo puro, este caso puede no refutar siempre la hipótesis si la red sí conecta. Por eso este escenario es especialmente útil con mocks o datasets controlados.
+The actual replan depends on the dataset or the test environment. In a pure demo environment, this case may not always refute the hypothesis if the network does connect. That is why this scenario is especially useful with mocks or controlled datasets.
 
-### En el escenario esperado de refutación
+### In the expected refutation scenario
 
-Se espera:
+Expected:
 
-* `status = "succeeded"` o `failed` controlado, según política
-* al menos un step con `verification.status = "refuted"`
+* `status = "succeeded"` or a controlled `failed`, depending on policy
+* at least one step with `verification.status = "refuted"`
 * `replan_count >= 1`
-* `plan_history` con más de un elemento
+* `plan_history` with more than one item
 
-## Qué mirar en trace
+## What to check in trace
 
 ### `trace.replan_count`
 
-Esperado:
+Expected:
 
 ```text
 >= 1
@@ -431,17 +431,17 @@ Esperado:
 
 ### `trace.plan_history`
 
-Esperado:
+Expected:
 
-* longitud `>= 2`
-* primer elemento con `label = "initial"`
-* siguientes elementos tipo `replan_1`, `replan_2`, etc.
+* length `>= 2`
+* first item with `label = "initial"`
+* following items like `replan_1`, `replan_2`, etc.
 
 ### `trace.verification_summary.refuted`
 
-Debe existir al menos un item.
+There must be at least one item.
 
-Esperado conceptualmente:
+Conceptually expected:
 
 ```json
 {
@@ -458,139 +458,139 @@ Esperado conceptualmente:
 
 ### `trace.executed_outputs`
 
-Debe mostrar:
+It must show:
 
-* step inicial que falla o queda refutado
-* uno o más steps posteriores tras replan, si aplica
+* an initial step that fails or is refuted
+* one or more later steps after the replan, if applicable
 
 ### `trace.stats`
 
-Comprobar que:
+Check that:
 
 * `tool_steps_executed >= 1`
 * `total_attempts >= 1`
 
 ---
 
-# Checklist rápida de validación
+# Quick validation checklist
 
-## Caso 1 — simple layer query
+## Case 1 — simple layer query
 
-* run creado en `queued`
-* ejecución en `succeeded`
-* plan con una tool
+* run created as `queued`
+* execution ends as `succeeded`
+* plan with one tool
 * `replan_count = 0`
 * `trace.stats.tool_steps_executed = 1`
 
-## Caso 2 — multi-tool with references
+## Case 2 — multi-tool with references
 
-* run ejecutado correctamente
-* dos tools o más
-* segundo step con `depends_on`
-* `resolved_args` ya resueltos
-* `trace` coherente con el pipeline
+* run executed correctly
+* two or more tools
+* second step with `depends_on`
+* `resolved_args` already resolved
+* `trace` consistent with the pipeline
 
-## Caso 3 — refuted hypothesis with replan
+## Case 3 — refuted hypothesis with replan
 
-* existe `success_criteria`
-* existe item `refuted` o comportamiento controlado esperado
-* `replan_count >= 1` en escenario controlado
-* `plan_history` con más de un plan
+* `success_criteria` exists
+* a `refuted` item exists, or the expected controlled behavior occurs
+* `replan_count >= 1` in a controlled scenario
+* `plan_history` with more than one plan
 
 ---
 
-# Comandos manuales sugeridos
+# Suggested manual commands
 
-## Crear run
+## Create run
 
 ```bash
 curl -X POST http://localhost:8000/api/runs/ \
-  -H "Authorization: Token TU_TOKEN" \
+  -H "Authorization: Token YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/01_simple_layer_query.json
 ```
 
-## Ejecutar run
+## Execute run
 
 ```bash
 curl -X POST http://localhost:8000/api/runs/42/execute/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
-## Consultar trace
+## Fetch trace
 
 ```bash
 curl http://localhost:8000/api/runs/42/trace/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
-## Consultar steps
+## Fetch steps
 
 ```bash
 curl http://localhost:8000/api/runs/42/steps/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
 ---
 
-# Qué documentar cuando algo falla
+# What to record when something fails
 
-Si una regresión aparece, registrar como mínimo:
+If a regression shows up, record at least:
 
-* payload usado
+* payload used
 * run id
-* respuesta de `/runs/{id}/`
-* respuesta de `/runs/{id}/trace/`
-* diferencia respecto al comportamiento esperado
-* si el fallo es:
+* response from `/runs/{id}/`
+* response from `/runs/{id}/trace/`
+* difference from the expected behavior
+* whether the failure is in the:
 
-  * de planner
-  * de runner
-  * de serializer
-  * de tool
-  * de synthesizer
+  * planner
+  * runner
+  * serializer
+  * tool
+  * synthesizer
 
 ---
 
-# Uso recomendado de esta batería
+# Recommended use of this test set
 
-## Para demo
+## For demos
 
-Usar:
+Use:
 
-* caso 1 para mostrar flujo mínimo
-* caso 2 para enseñar reasoning multi-step
-* caso 3 para enseñar verificación y replan
+* case 1 to show the minimal flow
+* case 2 to show multi-step reasoning
+* case 3 to show verification and replan
 
-## Para QA
+## For QA
 
-Ejecutar siempre tras cambios en:
+Always run after changes to:
 
 * `planner.py`
 * `plan_postprocessor.py`
 * `runner.py`
 * `serializers.py`
 * `views.py`
-* tools GIS
+* GIS tools
 
-## Para onboarding
+## For onboarding
 
-Pedir al nuevo desarrollador que:
+Ask the new developer to:
 
-1. cree y ejecute los tres runs
-2. lea `trace`
-3. explique qué ha ocurrido en cada caso
-4. identifique dónde vive cada responsabilidad en el código
+1. create and execute the three runs
+2. read the `trace`
+3. explain what happened in each case
+4. identify where each responsibility lives in the code
 
 ---
 
-# Criterio de aceptación de esta batería
+# Acceptance criteria for this test set
 
-Esta batería manual se considera válida si permite comprobar de forma rápida:
+This manual test set is considered valid if it allows a quick check that:
 
-* que el framework responde
-* que el contrato externo sigue estable
-* que el trace refleja bien la ejecución
-* que el razonamiento multi-tool sigue operativo
-* que la verificación y el replan no se han roto
+* the framework responds
+* the external contract is still stable
+* the trace accurately reflects the execution
+* multi-tool reasoning still works
+* verification and replan have not been broken
 

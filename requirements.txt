@@ -25,3 +25,4 @@ tqdm==4.70.1
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 tzdata==2026.6 ; sys_platform == 'win32'
+whitenoise==6.12.0

@@ -1,52 +1,52 @@
 # GeoAgents Examples
 
-Este documento reúne los **ejemplos oficiales** y sirve como punto de entrada rápido para:
+This document collects the **official examples** and serves as a quick entry point for:
 
-* demos del framework
-* pruebas manuales
-* onboarding técnico
-* validación funcional del ciclo del agente
+* framework demos
+* manual testing
+* technical onboarding
+* functional validation of the agent cycle
 
-Los ejemplos están pensados como **fixtures conceptuales** del framework. No son solo payloads de API: representan comportamientos canónicos que GeoAgents debe seguir conservando.
-
----
-
-# Objetivos de los ejemplos oficiales
-
-Los ejemplos cubren tres capacidades clave del framework:
-
-1. **consulta simple de capa**
-2. **workflow multi-tool con referencias**
-3. **hipótesis refutada con replan**
-
-Con estos tres casos se cubren los bloques más importantes:
-
-* planificación
-* ejecución
-* referencias entre pasos
-* verificación
-* replan básico
-* trace y observabilidad
+The examples are meant as **conceptual fixtures** of the framework. They are not just API payloads: they represent canonical behaviors that GeoAgents must keep preserving.
 
 ---
 
-# Ubicación de los ejemplos
+# Goals of the official examples
 
-Los ejemplos oficiales viven en dos sitios distintos y complementarios.
+The examples cover three key capabilities of the framework:
 
-## 1) Ejemplos usados por el planner
+1. **simple layer query**
+2. **multi-tool workflow with references**
+3. **refuted hypothesis with replan**
 
-Se reutilizan como ejemplos canónicos del sistema en:
+These three cases cover the most important building blocks:
+
+* planning
+* execution
+* references between steps
+* verification
+* basic replan
+* trace and observability
+
+---
+
+# Location of the examples
+
+The official examples live in two different, complementary places.
+
+## 1) Examples used by the planner
+
+They are reused as the system's canonical examples in:
 
 ```text
 examples/canonical_plans.py
 ```
 
-Estos ejemplos pueden ser inyectados en el prompt del planner junto a los ejemplos base de `agents_llm/examples.py`.
+These examples can be injected into the planner prompt alongside the base examples in `agents_llm/examples.py`.
 
-## 2) Payloads reproducibles
+## 2) Reproducible payloads
 
-Los payloads de entrada viven en:
+The input payloads live in:
 
 ```text
 examples/01_simple_layer_query.json
@@ -54,39 +54,39 @@ examples/02_multi_tool_with_references.json
 examples/03_refuted_hypothesis_with_replan.json
 ```
 
-Estos archivos se pueden usar directamente con `curl`, Postman o cualquier cliente HTTP.
+These files can be used directly with `curl`, Postman or any HTTP client.
 
 ---
 
-# Caso 1 — Consulta simple de capa
+# Case 1 — Simple layer query
 
-## Objetivo
+## Goal
 
-Validar el flujo mínimo del framework.
+Validate the minimal flow of the framework.
 
-Este caso comprueba:
+This case checks:
 
-* creación de run
-* ejecución simple
-* plan con una sola tool
-* trazabilidad básica
-* ausencia de replan
+* run creation
+* simple execution
+* plan with a single tool
+* basic traceability
+* no replan
 
 ## Payload
 
-Archivo:
+File:
 
 ```text
 examples/01_simple_layer_query.json
 ```
 
-Contenido esperado:
+Expected content:
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "Explora la capa de puntos dentro de esta zona",
+    "goal": "Explore the points layer within this area",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -100,9 +100,9 @@ Contenido esperado:
 }
 ```
 
-## Comportamiento esperado
+## Expected behavior
 
-Plan típico:
+Typical plan:
 
 ```json
 {
@@ -119,15 +119,15 @@ Plan típico:
 }
 ```
 
-Resultados esperados:
+Expected results:
 
 * `status = "succeeded"`
 * `replan_count = 0`
-* `plan_history` con un único plan
-* `executed_outputs` con un único step tool
+* `plan_history` with a single plan
+* `executed_outputs` with a single tool step
 * `trace.stats.tool_steps_executed = 1`
 
-## Qué mirar en `trace`
+## What to check in `trace`
 
 * `trace.plan`
 * `trace.plan_history`
@@ -139,34 +139,34 @@ Resultados esperados:
 
 ---
 
-# Caso 2 — Workflow multi-tool con referencias
+# Case 2 — Multi-tool workflow with references
 
-## Objetivo
+## Goal
 
-Validar que GeoAgents puede encadenar pasos y resolver referencias entre outputs previos y argumentos posteriores.
+Validate that GeoAgents can chain steps and resolve references between previous outputs and later arguments.
 
-Este caso comprueba:
+This case checks:
 
-* razonamiento multi-step
-* dependencia explícita entre pasos
-* resolución de `$step:...`
-* consistencia de `resolved_args`
+* multi-step reasoning
+* explicit dependency between steps
+* resolution of `$step:...`
+* consistency of `resolved_args`
 
 ## Payload
 
-Archivo:
+File:
 
 ```text
 examples/02_multi_tool_with_references.json
 ```
 
-Contenido esperado:
+Expected content:
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "Busca elementos cercanos al primer punto detectado dentro de esta zona",
+    "goal": "Find elements near the first point detected within this area",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -180,9 +180,9 @@ Contenido esperado:
 }
 ```
 
-## Comportamiento esperado
+## Expected behavior
 
-Plan típico:
+Typical plan:
 
 ```json
 {
@@ -205,14 +205,14 @@ Plan típico:
 }
 ```
 
-Resultados esperados:
+Expected results:
 
 * `status = "succeeded"`
-* `executed_outputs` con dos steps tool o más
-* el segundo step depende del primero
-* `resolved_args.point` aparece ya resuelto, no como string `$step:...`
+* `executed_outputs` with two or more tool steps
+* the second step depends on the first
+* `resolved_args.point` appears already resolved, not as a `$step:...` string
 
-## Qué mirar en `trace`
+## What to check in `trace`
 
 * `trace.plan.steps`
 * `trace.executed_outputs[0].name`
@@ -221,41 +221,41 @@ Resultados esperados:
 * `trace.executed_outputs[1].resolved_args`
 * `trace.verification_summary`
 
-Punto crítico:
+Critical point:
 
-`resolved_args` debe contener el valor final resuelto y no la referencia textual.
+`resolved_args` must contain the final resolved value and not the textual reference.
 
 ---
 
-# Caso 3 — Hipótesis refutada con replan
+# Case 3 — Refuted hypothesis with replan
 
-## Objetivo
+## Goal
 
-Validar el ciclo de verificación y replan básico.
+Validate the basic verification and replan cycle.
 
-Este caso comprueba:
+This case checks:
 
 * `success_criteria`
-* evaluación de hipótesis
-* estado `refuted`
-* incremento de `replan_count`
-* historial de planes (`plan_history`) con más de una versión
+* hypothesis evaluation
+* `refuted` status
+* `replan_count` increment
+* plan history (`plan_history`) with more than one version
 
 ## Payload
 
-Archivo:
+File:
 
 ```text
 examples/03_refuted_hypothesis_with_replan.json
 ```
 
-Contenido esperado:
+Expected content:
 
 ```json
 {
   "agent": 1,
   "input_json": {
-    "goal": "Comprueba si existe una ruta de red válida entre dos puntos y, si no existe, inspecciona la red disponible en la zona",
+    "goal": "Check whether a valid network route exists between two points and, if it does not, inspect the network available in the area",
     "map_context": {
       "bbox": {
         "west": -6.06,
@@ -269,9 +269,9 @@ Contenido esperado:
 }
 ```
 
-## Comportamiento esperado
+## Expected behavior
 
-Plan inicial típico:
+Typical initial plan:
 
 ```json
 {
@@ -293,18 +293,18 @@ Plan inicial típico:
 }
 ```
 
-## Nota importante
+## Important note
 
-Este caso depende del dataset o del entorno de prueba.
+This case depends on the dataset or the test environment.
 
-Si el dataset real sí contiene una ruta válida, la hipótesis no quedará refutada. Por eso este ejemplo funciona mejor como:
+If the real dataset does contain a valid route, the hypothesis will not be refuted. That is why this example works best as:
 
-* caso controlado en QA
-* dataset preparado
-* demo con mocks
-* fixture conceptual del planner y del runner
+* a controlled QA case
+* a prepared dataset
+* a demo with mocks
+* a conceptual fixture for the planner and the runner
 
-## Qué mirar en `trace`
+## What to check in `trace`
 
 * `trace.replan_count`
 * `trace.plan_history`
@@ -312,116 +312,116 @@ Si el dataset real sí contiene una ruta válida, la hipótesis no quedará refu
 * `trace.executed_outputs`
 * `trace.stats`
 
-Si el escenario de refutación ocurre correctamente, deberías ver:
+If the refutation scenario happens correctly, you should see:
 
-* al menos un step con `verification.status = "refuted"`
+* at least one step with `verification.status = "refuted"`
 * `replan_count >= 1`
-* `plan_history` con dos planes o más
+* `plan_history` with two or more plans
 
 ---
 
-# Cómo ejecutar los ejemplos
+# How to run the examples
 
-## 1. Crear run
+## 1. Create run
 
-Ejemplo:
+Example:
 
 ```bash
 curl -X POST http://localhost:8000/api/runs/ \
-  -H "Authorization: Token TU_TOKEN" \
+  -H "Authorization: Token YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d @examples/01_simple_layer_query.json
 ```
 
-## 2. Ejecutar run
+## 2. Execute run
 
 ```bash
 curl -X POST http://localhost:8000/api/runs/42/execute/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
-## 3. Consultar trace
+## 3. Fetch trace
 
 ```bash
 curl http://localhost:8000/api/runs/42/trace/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
-## 4. Consultar steps persistidos
+## 4. Fetch persisted steps
 
 ```bash
 curl http://localhost:8000/api/runs/42/steps/ \
-  -H "Authorization: Token TU_TOKEN"
+  -H "Authorization: Token YOUR_TOKEN"
 ```
 
 ---
 
-# Qué valida cada ejemplo
+# What each example validates
 
-## Caso 1
+## Case 1
 
-Valida:
+Validates:
 
-* flujo mínimo
-* serialización básica del run
-* trazabilidad simple
-* ausencia de replan
+* minimal flow
+* basic run serialization
+* simple traceability
+* no replan
 
-## Caso 2
+## Case 2
 
-Valida:
+Validates:
 
 * multi-tool reasoning
-* referencias entre pasos
-* resolución de argumentos
-* encadenamiento real de outputs
+* references between steps
+* argument resolution
+* actual chaining of outputs
 
-## Caso 3
+## Case 3
 
-Valida:
+Validates:
 
-* hipótesis verificables
+* verifiable hypotheses
 * `success_criteria`
-* refutación
+* refutation
 * replan
 * `plan_history`
 
 ---
 
-# Uso recomendado
+# Recommended use
 
-## Para demos
+## For demos
 
-* caso 1 para enseñar el flujo más simple
-* caso 2 para enseñar razonamiento multi-step
-* caso 3 para enseñar verificación y replan
+* case 1 to show the simplest flow
+* case 2 to show multi-step reasoning
+* case 3 to show verification and replan
 
-## Para QA
+## For QA
 
-Ejecutar estos ejemplos tras cambios en:
+Run these examples after changes to:
 
 * `planner.py`
 * `plan_postprocessor.py`
 * `runner.py`
 * `serializers.py`
 * `views.py`
-* tools GIS
+* GIS tools
 
-## Para onboarding
+## For onboarding
 
-Pedir al nuevo desarrollador que:
+Ask the new developer to:
 
-1. ejecute los tres ejemplos
-2. lea la salida de `trace`
-3. identifique qué ha hecho el planner
-4. explique cómo se resolvieron los pasos
-5. localice en el código dónde vive cada responsabilidad
+1. run the three examples
+2. read the `trace` output
+3. identify what the planner did
+4. explain how the steps were resolved
+5. locate where each responsibility lives in the code
 
 ---
 
-# Relación con otros documentos
+# Related documents
 
-Para entender completamente estos ejemplos, conviene leer también:
+To fully understand these examples, it is also worth reading:
 
 * `docs/architecture.md`
 * `docs/api.md`
@@ -431,27 +431,27 @@ Para entender completamente estos ejemplos, conviene leer también:
 
 ---
 
-# Criterio de aceptación
+# Acceptance criteria
 
-Los ejemplos oficiales se consideran bien mantenidos si:
+The official examples are considered well maintained if:
 
-* siguen siendo reproducibles
-* el `trace` refleja correctamente el comportamiento esperado
-* el contrato externo sigue estable
-* el planner sigue produciendo planes coherentes
-* los pasos ejecutados siguen siendo interpretables
-* las verificaciones y replans no se rompen tras cambios internos
+* they remain reproducible
+* the `trace` correctly reflects the expected behavior
+* the external contract is still stable
+* the planner still produces coherent plans
+* the executed steps remain interpretable
+* verifications and replans do not break after internal changes
 
 ---
 
-# Resumen
+# Summary
 
-Estos tres ejemplos oficiales son la base práctica porque demuestran que GeoAgents ya puede comportarse como un agente trazable y defendible:
+These three official examples are the practical foundation because they show that GeoAgents can already behave as a traceable, defensible agent:
 
-* planifica
-* ejecuta
-* verifica
-* replanifica
-* sintetiza
-* expone todo por API
+* it plans
+* it executes
+* it verifies
+* it replans
+* it synthesizes
+* it exposes everything through the API
 

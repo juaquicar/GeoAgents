@@ -1,19 +1,19 @@
 # GeoAgents Agents
 
-Un agente es una configuración del sistema que define:
+An agent is a system configuration that defines:
 
-- herramientas permitidas
-- prompt del sistema
-- perfil de comportamiento
-- límites operativos del razonamiento del agente
+- allowed tools
+- system prompt
+- behavior profile
+- operational limits on the agent's reasoning
 
-En GeoAgents, un `Agent` no ejecuta tools por sí mismo ni contiene memoria propia. Su función es definir el marco dentro del cual el runner puede planificar y ejecutar un `Run`.
+In GeoAgents, an `Agent` does not execute tools by itself and has no memory of its own. Its role is to define the frame within which the runner can plan and execute a `Run`.
 
 ---
 
-# Modelo Agent
+# Agent model
 
-Campos principales:
+Main fields:
 
 ```text
 name
@@ -21,79 +21,79 @@ system_prompt
 profile
 tool_allowlist
 is_active
-````
+```
 
-Significado práctico de cada campo:
+Practical meaning of each field:
 
-* `name`: nombre funcional del agente.
-* `system_prompt`: instrucciones base del comportamiento del agente.
-* `profile`: profundidad o agresividad del razonamiento.
-* `tool_allowlist`: lista cerrada de tools autorizadas para ese agente.
-* `is_active`: habilita o deshabilita el uso del agente.
+* `name`: functional name of the agent.
+* `system_prompt`: base instructions for the agent's behavior.
+* `profile`: depth or aggressiveness of the reasoning.
+* `tool_allowlist`: closed list of tools authorized for that agent.
+* `is_active`: enables or disables use of the agent.
 
 ---
 
 # Profiles
 
-GeoAgents soporta tres perfiles base.
+GeoAgents supports three base profiles.
 
 ---
 
 ## compact
 
-Modo mínimo.
+Minimal mode.
 
-Objetivo:
+Goal:
 
-resolver la consulta con la menor cantidad posible de tools y con el menor coste de ejecución razonable.
+answer the query with as few tools as possible and at the lowest reasonable execution cost.
 
-Ejemplo:
+Example:
 
 ```text
-intersects -> solo intersects
+intersects -> intersects only
 ```
 
-Cuándo usarlo:
+When to use it:
 
-* consultas sencillas
-* contextos donde importa la latencia
-* integraciones ligeras
-* respuestas rápidas en visor o API
+* simple queries
+* contexts where latency matters
+* lightweight integrations
+* quick answers in a viewer or API
 
 ---
 
 ## rich
 
-Modo enriquecido.
+Enriched mode.
 
-Objetivo:
+Goal:
 
-resolver la consulta con algo más de contexto y trazabilidad, evitando redundancia.
+answer the query with somewhat more context and traceability, avoiding redundancy.
 
-Ejemplo:
+Example:
 
 ```text
 intersects + context_pack
 ```
 
-Cuándo usarlo:
+When to use it:
 
-* respuestas explicativas
-* casos de uso generales GIS
-* análisis para usuario final
-* situaciones donde interesa combinar resultado y contexto
+* explanatory answers
+* general GIS use cases
+* analysis for end users
+* situations where combining result and context is useful
 
 ---
 
 ## investigate
 
-Modo exploratorio.
+Exploratory mode.
 
-Objetivo:
+Goal:
 
-permitir análisis más profundo, multi-step y con mayor capacidad de contraste o verificación.
+allow deeper, multi-step analysis with greater capacity for cross-checking or verification.
 
-Ejemplo:
+Example:
 
 ```text
 query_layer
@@ -101,26 +101,26 @@ nearby
 intersects
 ```
 
-También puede incluir workflows como:
+It can also include workflows such as:
 
 ```text
 query_layer -> nearby -> network_trace
 ```
 
-Cuándo usarlo:
+When to use it:
 
 * debugging
-* análisis complejos
-* inspección técnica
-* workflows en los que importa el detalle del razonamiento
+* complex analysis
+* technical inspection
+* workflows where the detail of the reasoning matters
 
 ---
 
 # Tool allowlist
 
-Cada agente define qué tools puede usar.
+Each agent defines which tools it can use.
 
-Ejemplo:
+Example:
 
 ```python
 [
@@ -133,26 +133,26 @@ Ejemplo:
 ]
 ```
 
-Esto evita que el LLM invoque herramientas no permitidas y convierte la selección de tools en una capacidad gobernada por configuración.
+This prevents the LLM from invoking tools that are not allowed and makes tool selection a capability governed by configuration.
 
-La `tool_allowlist` cumple varias funciones:
+The `tool_allowlist` serves several purposes:
 
-* seguridad
-* control de dominio
-* reducción de errores del planner
-* reproducibilidad
-* especialización por agente
+* security
+* domain control
+* fewer planner errors
+* reproducibility
+* specialization per agent
 
 ---
 
-# Ejemplo de agente
+# Agent example
 
 ```python
 from agents_core.models import Agent
 
 Agent.objects.create(
     name="GIS Agent",
-    system_prompt="Eres un agente experto en análisis geoespacial",
+    system_prompt="You are an agent expert in geospatial analysis",
     profile="rich",
     tool_allowlist=[
         "spatial.intersects",
@@ -166,60 +166,60 @@ Agent.objects.create(
 
 ---
 
-# Responsabilidad real de un Agent
+# Actual responsibility of an Agent
 
-Un `Agent` en GeoAgents no es una entidad autónoma completa. Su responsabilidad real es:
+An `Agent` in GeoAgents is not a complete autonomous entity. Its actual responsibility is to:
 
-* acotar el espacio de decisión del planner
-* definir el estilo de razonamiento
-* controlar qué tools pueden entrar en el plan
-* modular la profundidad del análisis
-* condicionar indirectamente la normalización del plan
+* bound the planner's decision space
+* define the reasoning style
+* control which tools can enter the plan
+* modulate the depth of the analysis
+* indirectly condition plan normalization
 
-La ejecución real pertenece al runner.
+Actual execution belongs to the runner.
 
 ---
 
-# Fase 1: Agente de verdad
+# Phase 1: A real agent
 
-GeoAgents incorpora capacidades para un ciclo de ejecución más robusto y trazable.
+GeoAgents includes capabilities for a more robust and traceable execution cycle.
 
 ## Multi-tool reasoning
 
-El planificador puede proponer múltiples tools con orden explícito.
+The planner can propose multiple tools in an explicit order.
 
-Esto permite construir workflows como:
+This makes it possible to build workflows such as:
 
-* explorar una capa
-* reutilizar el resultado en un paso posterior
-* verificar una hipótesis
-* sintetizar la respuesta final
+* explore a layer
+* reuse the result in a later step
+* verify a hypothesis
+* synthesize the final answer
 
-Ejemplo conceptual:
+Conceptual example:
 
 ```text
 query_layer -> nearby -> final
 ```
 
-## Hipótesis verificables
+## Verifiable hypotheses
 
-Cada paso de tipo tool puede incluir:
+Each step of type tool can include:
 
 * `hypothesis`
 * `verification_target`
 * `success_criteria`
 
-Esto convierte cada step en una unidad no solo ejecutable, sino también evaluable.
+This makes each step a unit that is not only executable but also evaluable.
 
-Ejemplo:
+Example:
 
 ```json
 {
   "id": "s1",
   "type": "tool",
   "name": "spatial.network_trace",
-  "hypothesis": "Existe una ruta de red válida entre los puntos",
-  "verification_target": "Confirmar si path_found es true",
+  "hypothesis": "A valid network route exists between the points",
+  "verification_target": "Confirm whether path_found is true",
   "success_criteria": {
     "path": "data.path_found",
     "equals": true
@@ -227,19 +227,19 @@ Ejemplo:
 }
 ```
 
-## Referencias entre pasos
+## References between steps
 
-Los argumentos aceptan referencias del tipo:
+Arguments accept references of the form:
 
 ```text
 $step:s1.data.features.0.centroid
 ```
 
-Esto permite que un paso posterior consuma directamente el output de un paso anterior.
+This lets a later step directly consume the output of an earlier step.
 
-## Control de ejecución
+## Execution control
 
-Cada paso puede definir:
+Each step can define:
 
 * `depends_on`
 * `on_fail`
@@ -249,17 +249,17 @@ Cada paso puede definir:
 * `retry_backoff_s`
 * `can_replan`
 
-Esto permite que el agente no sea una simple secuencia ciega de tools, sino un flujo controlado y observable.
+This means the agent is not a simple blind sequence of tools, but a controlled and observable flow.
 
-Comportamiento del runner:
+Runner behavior:
 
-* **`timeout_s` cancela la consulta.** Mientras corre el step, las conexiones GIS limitan `statement_timeout` al tiempo que le queda, así que PostgreSQL corta la consulta al agotarse el plazo. El step queda con `ok: false` y error `step timeout exceeded`. Las tools que no pasan por la BD GIS (cálculo en Python) solo se marcan como excedidas al terminar.
-* **Un replan no repite lo que ya fue bien.** El plan nuevo se recorre desde el principio, pero un paso con la misma tool y los mismos argumentos que otro ya ejecutado con éxito reutiliza su resultado. En `executed_outputs` aparece con `reused: true` y `attempt_count: 0`.
-* **Un paso que no se puede resolver no tumba el run.** Si su `depends_on` no existe o una referencia `$step:` no se puede resolver (por ejemplo, porque el paso anterior falló), el paso se registra con `skipped: true` y `ok: false` sin ejecutarse, y se aplica su política: `on_fail: continue` sigue adelante; `abort` dispara replan o aborta.
+* **`timeout_s` cancels the query.** While the step is running, the GIS connections limit `statement_timeout` to the time it has left, so PostgreSQL cuts off the query when the deadline expires. The step ends up with `ok: false` and the error `step timeout exceeded`. Tools that do not go through the GIS database (computation in Python) are only marked as exceeded when they finish.
+* **A replan does not repeat what already succeeded.** The new plan is walked from the beginning, but a step with the same tool and the same arguments as another one already executed successfully reuses its result. In `executed_outputs` it appears with `reused: true` and `attempt_count: 0`.
+* **A step that cannot be resolved does not bring down the run.** If its `depends_on` does not exist or a `$step:` reference cannot be resolved (for example, because the previous step failed), the step is recorded with `skipped: true` and `ok: false` without being executed, and its policy is applied: `on_fail: continue` carries on; `abort` triggers a replan or aborts.
 
 ---
 
-# Ejemplo de step multi-tool
+# Multi-tool step example
 
 ```json
 {
@@ -267,7 +267,7 @@ Comportamiento del runner:
   "type": "tool",
   "name": "spatial.nearby",
   "depends_on": ["s1"],
-  "hypothesis": "Hay puntos cercanos al centro detectado en s1",
+  "hypothesis": "There are points near the center detected in s1",
   "on_fail": "continue",
   "args": {
     "layer": "demo_points",
@@ -279,19 +279,19 @@ Comportamiento del runner:
 
 ---
 
-# Qué significa hoy “agente de verdad” en GeoAgents
+# What “a real agent” means today in GeoAgents
 
-En el estado actual del framework, un agente ya puede:
+In the current state of the framework, an agent can already:
 
-* planificar varios pasos
-* encadenar tools
-* reutilizar outputs previos
-* verificar hipótesis
-* registrar intentos y tiempos
-* replanificar de forma básica
-* producir una síntesis final basada en evidencias
+* plan several steps
+* chain tools
+* reuse previous outputs
+* verify hypotheses
+* record attempts and timings
+* replan in a basic way
+* produce a final synthesis based on evidence
 
-El ciclo lógico del agente es:
+The agent's logical cycle is:
 
 ```text
 plan -> execute -> verify -> optional replan -> synthesize
@@ -299,74 +299,74 @@ plan -> execute -> verify -> optional replan -> synthesize
 
 ---
 
-# Qué no resuelve todavía el Agent
+# What the Agent does not solve yet
 
-Aunque Fase 1.5 deja el agente bien consolidado, todavía no implica:
+Although Phase 1.5 leaves the agent well consolidated, it does not yet imply:
 
-* memoria persistente entre runs
-* aprendizaje estable entre episodios
-* heurísticas reutilizables avanzadas
-* paralelización de ramas
-* selección adaptativa basada en histórico
+* persistent memory between runs
+* stable learning between episodes
+* advanced reusable heuristics
+* parallelization of branches
+* adaptive selection based on history
 
-Eso pertenece a fases posteriores del roadmap.
-
----
-
-# Buenas prácticas para definir agentes
-
-* mantener `tool_allowlist` lo más cerrada posible
-* usar `compact` cuando la latencia o coste importe mucho
-* usar `rich` como perfil general por defecto
-* usar `investigate` para agentes de análisis técnico
-* no mezclar tools irrelevantes de distintos dominios en una misma allowlist
-* tratar el `system_prompt` como guía de decisión, no como sustituto de validación
+That belongs to later phases of the roadmap.
 
 ---
 
-# Recomendaciones por tipo de agente
+# Best practices for defining agents
 
-## Agente de visor GIS
+* keep `tool_allowlist` as closed as possible
+* use `compact` when latency or cost matters a lot
+* use `rich` as the general default profile
+* use `investigate` for technical analysis agents
+* do not mix irrelevant tools from different domains in the same allowlist
+* treat the `system_prompt` as a decision guide, not as a substitute for validation
 
-Perfil sugerido:
+---
+
+# Recommendations by agent type
+
+## GIS viewer agent
+
+Suggested profile:
 
 ```text
 rich
 ```
 
-Tools sugeridas:
+Suggested tools:
 
 * `spatial.query_layer`
 * `spatial.nearby`
 * `spatial.intersects`
 * `spatial.context_pack`
 
-## Agente de red
+## Network agent
 
-Perfil sugerido:
+Suggested profile:
 
 ```text
 investigate
 ```
 
-Tools sugeridas:
+Suggested tools:
 
 * `spatial.query_layer`
 * `spatial.network_trace`
 * `spatial.intersects`
 
-## Agente de inspección rápida
+## Quick inspection agent
 
-Perfil sugerido:
+Suggested profile:
 
 ```text
 compact
 ```
 
-Tools sugeridas:
+Suggested tools:
 
-* una o dos tools especializadas
-* evitar pipelines largos
+* one or two specialized tools
+* avoid long pipelines
 
 
 

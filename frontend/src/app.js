@@ -1,0 +1,851 @@
+import maplibregl from 'maplibre-gl';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import { BASEMAPS, buildBasemapSource, BasemapSwitcherControl } from './basemaps.js';
+
+// ── ALPINE APP ───────────────────────────────────────────
+export function app() {
+  return {
+    token: localStorage.getItem('ga_token') || '',
+    loginForm: { username: '', password: '' },
+    loginError: '', loginLoading: false,
+    page: 'chat',
+
+    chat: {
+      agentId: '', input: '', messages: [], thinking: false, progressText: '', currentRunId: null,
+      mapContext: { zoom: 16, bbox: { west: -3.71, south: 40.41, east: -3.70, north: 40.42 } },
+    },
+
+    runs: { list: [], selected: null, trace: [], filter: '', loading: false },
+    agents: [],
+    agentForm: { open: false, data: {}, inspecting: false },
+    toolsList: [], toolSearch: '',
+    layersList: [], layerSearch: '', layersAgentId: '',
+    hasGlobalGis: false,
+
+    // Standalone map
+    mapInstance: null, mapFeatures: [],
+    mapGeoJsonInput: '', mapError: '',
+    mapZoom: 13,
+    mapBbox: { west: -3.71, south: 40.41, east: -3.70, north: 40.42 },
+    map3D: false,
+    // Capas BD en pestaña Mapa
+    mapAgentId: '',
+    mapDbLayers: [],
+    mapDbLoading: false,
+    mapMvtMinZoom: 13,
+    mapLayerPanelOpen: true,
+
+    // Chat map
+    chatMapInstance: null, chatMapFeatures: [],
+    chatMapLegend: [],
+    chatMapFetching: false,
+    chatMapZoomWarning: false,
+    chatMvtMinZoom: 13,
+    _chatMvtAgentId: null,
+    chatMap3D: false,
+
+    toast: { show: false, message: '', type: 'info', _timer: null },
+
+    // ── INIT ─────────────────────────────────────────────
+    async init() {
+      if (this.token) await this.loadAll();
+      this.$watch('page', async (v) => {
+        if (v === 'chat') { await this.$nextTick(); this.initChatMap(); }
+        if (v === 'map')  { await this.$nextTick(); this.initMap(); }
+        if (v === 'runs') this.loadRuns();
+        if (v === 'agents') this.loadAgents();
+        if (v === 'tools') this.loadTools();
+        if (v === 'layers') this.loadLayers();
+      });
+      this.$watch('chat.agentId', () => {
+        if (this._mapReady(this.chatMapInstance)) this.loadChatBaseLayers();
+      });
+      if (this.token) { await this.$nextTick(); this.initChatMap(); }
+    },
+
+    async loadAll() {
+      await Promise.all([this.loadAgents(), this.loadTools(), this.loadLayers()]);
+    },
+
+    // ── AUTH ─────────────────────────────────────────────
+    async login() {
+      this.loginLoading = true; this.loginError = '';
+      try {
+        const r = await fetch('/api/token/', { method:'POST',
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify(this.loginForm) });
+        if (!r.ok) { this.loginError = 'Usuario o contraseña incorrectos'; return; }
+        const d = await r.json();
+        this.token = d.token;
+        localStorage.setItem('ga_token', d.token);
+        await this.loadAll();
+        await this.$nextTick(); this.initChatMap();
+        this.setPage('chat');
+      } catch(e) { this.loginError = 'Error de conexión'; }
+      finally { this.loginLoading = false; }
+    },
+    logout() { this.token = ''; localStorage.removeItem('ga_token'); },
+
+    // ── API ──────────────────────────────────────────────
+    authHeaders() { return { 'Authorization':`Token ${this.token}`, 'Content-Type':'application/json' }; },
+    async api(method, path, body=null) {
+      const opts = { method, headers: this.authHeaders() };
+      if (body !== null) opts.body = JSON.stringify(body);
+      const r = await fetch(path, opts);
+      if (r.status === 401) { this.logout(); throw new Error('Unauthorized'); }
+      const text = await r.text();
+      try { return { ok:r.ok, status:r.status, data: text ? JSON.parse(text) : null }; }
+      catch { return { ok:r.ok, status:r.status, data:text }; }
+    },
+    showToast(message, type='info') {
+      clearTimeout(this.toast._timer);
+      this.toast = { show:true, message, type, _timer: setTimeout(() => { this.toast.show=false; }, 4000) };
+    },
+    setPage(p) { this.page = p; },
+
+    // ── MAP HELPERS ──────────────────────────────────────
+
+    // El mapa admite addSource/addLayer desde su evento 'load'. No se usa
+    // isStyleLoaded(): es false mientras se descargan teselas, que con capas
+    // vectoriales es casi siempre.
+    _mapReady(mapInst) { return !!mapInst && !!mapInst._gaLoaded; },
+
+    // Capas sobre las que se identifica: geometrías reales, no halos ni basemap
+    _interactiveLayerIds(mapInst) {
+      return (mapInst.getStyle()?.layers || [])
+        .filter(l => l.id !== 'basemap-layer' && ['fill','line','circle'].includes(l.type) &&
+                     !l.id.endsWith('-glow') && !l.id.endsWith('-halo'))
+        .map(l => l.id);
+    },
+
+    // Features bajo el cursor con una tolerancia de ±6 px (como en aGIS)
+    _featuresAt(mapInst, point) {
+      const layers = this._interactiveLayerIds(mapInst);
+      if (!layers.length) return [];
+      const box = [[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]];
+      return mapInst.queryRenderedFeatures(box, { layers });
+    },
+
+    // Register delegated click + cursor handlers on a map instance (called once per map)
+    _registerMapHandlers(mapInst) {
+      mapInst.on('click', (e) => {
+        const features = this._featuresAt(mapInst, e.point);
+        if (!features.length) return;
+
+        const f = features[0];
+        const props = f.properties || {};
+        const sourceId = f.layer.source;
+        let label = '', color = '#6366f1';
+
+        if (sourceId === 'chat-highlight' || sourceId === 'map-highlight') {
+          const ft = props._feature_type || 'result';
+          label = { result:'Resultado', source:'Origen', neighbor:'Vecino', connection:'Conexión' }[ft] || ft;
+          color = this._getHighlightColor(ft);
+        } else if (sourceId.startsWith('ui-mvt-src-')) {
+          label = sourceId.slice('ui-mvt-src-'.length);
+          const legend = mapInst === this.chatMapInstance ? this.chatMapLegend : this.mapDbLayers;
+          color = legend.find(l => l.name === label)?.color || '#6366f1';
+        } else if (sourceId === 'chat-manual' || sourceId === 'map-manual') {
+          label = 'Feature';
+        }
+
+        // Los atributos vienen de la BD del cliente: siempre escapados.
+        const html = Object.entries(props)
+          .filter(([k]) => !k.startsWith('_') && !k.endsWith('_geojson'))
+          .slice(0, 15)
+          .map(([k,v]) => `<b>${this.escapeHtml(String(k))}:</b> ${this.escapeHtml(String(v ?? ''))}`)
+          .join('<br>');
+
+        if (html) {
+          new maplibregl.Popup({ maxWidth: '280px' })
+            .setLngLat(e.lngLat)
+            .setHTML(`<div style="font-size:11px;max-height:200px;overflow:auto">` +
+              `<b style="color:${color}">${this.escapeHtml(label)}</b><br>${html}</div>`)
+            .addTo(mapInst);
+        }
+      });
+
+      mapInst.on('mousemove', (e) => {
+        mapInst.getCanvas().style.cursor = this._featuresAt(mapInst, e.point).length ? 'pointer' : '';
+      });
+    },
+
+    _getHighlightColor(featureType) {
+      return { result:'#f7ff00', source:'#22c55e', neighbor:'#f97316', connection:'#e2e8f0' }[featureType] || '#f7ff00';
+    },
+
+    // ── CAPAS VECTORIALES (MVT) ──────────────────────────
+    // El servidor decide qué se pinta y cómo: el "bridge" trae, por capa, la
+    // plantilla de teselas y las capas de estilo MapLibre ya construidas.
+    // Aquí solo se añaden al mapa.
+
+    // Cabecera de autenticación para las teselas de nuestra API
+    _mvtTransformRequest() {
+      return (url) => url.startsWith(window.location.origin + '/api/')
+        ? { url, headers: { 'Authorization': `Token ${this.token}` } }
+        : { url };
+    },
+
+    async _fetchMvtBridge(agentId) {
+      const r = await this.api('GET', `/api/gis/mvt/bridge/?agent_id=${agentId || 0}`);
+      return r.ok ? r.data : null;
+    },
+
+    _applyMvtBridge(mapInst, bridge) {
+      this._clearMapLayersWithPrefix(mapInst, 'ui-mvt-');
+      if (!bridge) return;
+      // Debajo de resultados y GeoJSON manual, que deben quedar siempre encima
+      const beforeId = (mapInst.getStyle()?.layers || [])
+        .find(l => l.id !== 'basemap-layer' && !l.id.startsWith('ui-mvt-'))?.id;
+      for (const lyr of (bridge.layers || [])) {
+        const sourceId = `ui-mvt-src-${lyr.name}`;
+        mapInst.addSource(sourceId, {
+          type: 'vector',
+          tiles: [window.location.origin + lyr.tile_url_template],
+          minzoom: bridge.min_zoom, maxzoom: bridge.max_zoom,
+        });
+        for (const def of (lyr.style_layers || [])) {
+          mapInst.addLayer({ ...def, source: sourceId }, beforeId);
+        }
+      }
+    },
+
+    // Remove all MapLibre layers and sources whose IDs start with prefix
+    _clearMapLayersWithPrefix(mapInst, prefix) {
+      if (!this._mapReady(mapInst)) return;
+      const style = mapInst.getStyle();
+      const layerIds = (style.layers || []).map(l => l.id).filter(id => id.startsWith(prefix));
+      layerIds.forEach(id => { try { mapInst.removeLayer(id); } catch {} });
+      const sourceIds = Object.keys(style.sources || {}).filter(id => id.startsWith(prefix));
+      sourceIds.forEach(id => { try { mapInst.removeSource(id); } catch {} });
+    },
+
+    // Add GeoJSON source + fill/line/circle layers to a map
+    _addGeoJsonLayers(mapInst, sourceId, fc, paintFill, paintLine, paintCircle, layoutOverride) {
+      if (mapInst.getSource(sourceId)) {
+        mapInst.getSource(sourceId).setData(fc);
+        ['fill','line','circle'].forEach(t => {
+          const lid = `${sourceId}-${t}`;
+          if (mapInst.getLayer(lid) && layoutOverride) {
+            try { mapInst.setLayoutProperty(lid, 'visibility', layoutOverride.visibility || 'visible'); } catch {}
+          }
+        });
+        return;
+      }
+      mapInst.addSource(sourceId, { type: 'geojson', data: fc });
+      mapInst.addLayer({ id: `${sourceId}-fill`, type: 'fill', source: sourceId,
+        filter: ['match', ['geometry-type'], ['Polygon','MultiPolygon'], true, false],
+        paint: paintFill, layout: layoutOverride || {} });
+      mapInst.addLayer({ id: `${sourceId}-line`, type: 'line', source: sourceId,
+        filter: ['match', ['geometry-type'], ['LineString','MultiLineString','Polygon','MultiPolygon'], true, false],
+        paint: paintLine, layout: layoutOverride || {} });
+      mapInst.addLayer({ id: `${sourceId}-circle`, type: 'circle', source: sourceId,
+        filter: ['match', ['geometry-type'], ['Point','MultiPoint'], true, false],
+        paint: paintCircle, layout: layoutOverride || {} });
+    },
+
+    // Collect all coordinate pairs from a GeoJSON geometry
+    _collectCoords(geometry, coords) {
+      if (!geometry) return;
+      const t = geometry.type;
+      if (t === 'Point') { coords.push(geometry.coordinates); }
+      else if (t === 'MultiPoint' || t === 'LineString') { geometry.coordinates.forEach(c => coords.push(c)); }
+      else if (t === 'MultiLineString' || t === 'Polygon') { geometry.coordinates.forEach(r => r.forEach(c => coords.push(c))); }
+      else if (t === 'MultiPolygon') { geometry.coordinates.forEach(p => p.forEach(r => r.forEach(c => coords.push(c)))); }
+      else if (t === 'GeometryCollection') { geometry.geometries.forEach(g => this._collectCoords(g, coords)); }
+    },
+
+    // Fit map to an array of GeoJSON features
+    _fitToFeatures(mapInst, features, padding, maxZoom) {
+      if (!features.length) return;
+      try {
+        const coords = [];
+        features.forEach(f => this._collectCoords(f.geometry, coords));
+        if (!coords.length) return;
+        const lngs = coords.map(c => c[0]), lats = coords.map(c => c[1]);
+        mapInst.fitBounds(
+          [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+          { padding: padding || 40, maxZoom: maxZoom || 19, duration: 600 }
+        );
+      } catch {}
+    },
+
+    // Run fn when map style is ready (handles async load)
+    _runWhenMapReady(mapInst, fn) {
+      if (!mapInst) return;
+      if (this._mapReady(mapInst)) { fn(); return; }
+      mapInst.once('load', fn);
+    },
+
+    // ── CHAT MAP ─────────────────────────────────────────
+    initChatMap() {
+      if (this.chatMapInstance) { this.chatMapInstance.resize(); return; }
+      const el = document.getElementById('chat-map');
+      if (!el) return;
+
+      this.chatMapInstance = new maplibregl.Map({
+        container: 'chat-map',
+        transformRequest: this._mvtTransformRequest(),
+        style: { version: 8, sources: {}, layers: [] },
+        center: [-3.703, 40.416],
+        zoom: 16,
+        pitchWithRotate: true,
+        attributionControl: false,
+      });
+
+      this.chatMapInstance.on('load', () => {
+        this.chatMapInstance._gaLoaded = true;
+        this.chatMapInstance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+        this.chatMapInstance.addControl(new BasemapSwitcherControl(), 'top-right');
+        this._registerMapHandlers(this.chatMapInstance);
+
+        const updateCtx = () => {
+          const b = this.chatMapInstance.getBounds();
+          this.chat.mapContext = {
+            zoom: Math.round(this.chatMapInstance.getZoom()),
+            bbox: { west: +b.getWest().toFixed(6), south: +b.getSouth().toFixed(6),
+                    east: +b.getEast().toFixed(6), north: +b.getNorth().toFixed(6) },
+          };
+          // Las teselas se piden solas al mover el mapa; solo se actualiza el aviso de zoom
+          this._updateChatZoomWarning();
+        };
+        this.chatMapInstance.on('moveend', updateCtx);
+        this.chatMapInstance.on('zoomend', updateCtx);
+        updateCtx();
+        this.loadChatBaseLayers();
+      });
+    },
+
+    // Limpia SOLO el highlight de resultado
+    clearChatHighlight() {
+      this._clearMapLayersWithPrefix(this.chatMapInstance, 'chat-highlight');
+    },
+
+    _updateChatZoomWarning() {
+      const mapInst = this.chatMapInstance;
+      this.chatMapZoomWarning = !!mapInst && this.chatMapLegend.length > 0 &&
+        mapInst.getZoom() < this.chatMvtMinZoom;
+    },
+
+    // Añade al mapa del chat las capas del catálogo del agente como teselas
+    // vectoriales. Se hace una vez por agente, no en cada movimiento del mapa.
+    async loadChatBaseLayers() {
+      const mapInst = this.chatMapInstance;
+      if (!this._mapReady(mapInst)) return;
+
+      const agentId = this.chat.agentId ? parseInt(this.chat.agentId) : null;
+      if (agentId === this._chatMvtAgentId) { this._updateChatZoomWarning(); return; }
+      this._chatMvtAgentId = agentId;
+
+      this._clearMapLayersWithPrefix(mapInst, 'ui-mvt-');
+      this.chatMapLegend = [];
+      this.chatMapZoomWarning = false;
+      if (!agentId) return;
+
+      this.chatMapFetching = true;
+      const bridge = await this._fetchMvtBridge(agentId);
+      if (this._chatMvtAgentId !== agentId) return;   // cambió de agente mientras tanto
+      this.chatMapFetching = false;
+      if (!bridge) { this._chatMvtAgentId = null; return; }
+
+      this._applyMvtBridge(mapInst, bridge);
+      this.chatMvtMinZoom = bridge.min_zoom;
+      this.chatMapLegend = (bridge.layers || []).map(l => ({ name: l.name, color: l.color }));
+      this._updateChatZoomWarning();
+    },
+
+    // ── CHAT ─────────────────────────────────────────────
+    async sendChat() {
+      const goal = this.chat.input.trim();
+      if (!goal || !this.chat.agentId || this.chat.thinking) return;
+      this.chat.messages.push({ role:'user', content:goal });
+      this.chat.input = ''; this.chat.thinking = true; this.chat.progressText = 'Planificando…';
+      this.scrollChat();
+
+      try {
+        const payload = {
+          agent: parseInt(this.chat.agentId),
+          input_json: { goal, map_context: { ...this.chat.mapContext } },
+        };
+        const create = await this.api('POST', '/api/runs/', payload);
+        if (!create.ok) {
+          this.chat.messages.push({ role:'agent', content:`Error al crear run: ${JSON.stringify(create.data)}` });
+          return;
+        }
+        const runId = create.data.id;
+        this.chat.currentRunId = runId;
+        const exec = await this._executeRunLive(runId, step => {
+          this.chat.progressText = this._progressLabel(step); this.scrollChat();
+        });
+        if (!exec.ok) {
+          this.chat.messages.push({ role:'agent', content:`Error al ejecutar: ${JSON.stringify(exec.data)}` });
+          return;
+        }
+        const run = exec.data;
+        const answer = run.final_text || run.output_json?.final_text || run.output_json?.answer || run.output_json?.summary
+          || (run.status === 'failed' ? `El run falló: ${run.error || 'error desconocido'}` : '(Sin respuesta del agente)');
+        const stepsResp = await this.api('GET', `/api/runs/${runId}/steps/`);
+        const steps = stepsResp.ok ? (stepsResp.data?.results || stepsResp.data || []) : [];
+        // Lo que se resalta lo decide el backend (capa + ids de los resultados).
+        const geoR = await this.api('GET', `/api/runs/${runId}/geojson/`);
+        const mapFeatures = geoR.ok ? (geoR.data.features || []) : [];
+        const hasMapResult = mapFeatures.length > 0;
+        this.chat.messages.push({ role:'agent', content: answer||'(Sin respuesta)', runId, steps: steps.slice(0,10), hasMapResult });
+        if (this.page === 'runs') this.loadRuns();
+        if (hasMapResult) this.addFinalGeoJsonToMap(mapFeatures, 'chat');
+      } catch(e) {
+        this.chat.messages.push({ role:'agent', content:`Error: ${e.message}` });
+      } finally {
+        this.chat.thinking = false; this.chat.progressText = ''; this.scrollChat();
+      }
+    },
+
+    scrollChat() {
+      this.$nextTick(() => { const el = document.getElementById('chat-messages'); if(el) el.scrollTop = el.scrollHeight; });
+    },
+
+    async chatShowOnMap(runId) {
+      const r = await this.api('GET', `/api/runs/${runId}/geojson/`);
+      if (r.ok && r.data.features?.length > 0) {
+        this.addFinalGeoJsonToMap(r.data.features, 'chat');
+      } else if (!r.ok) {
+        this.showToast(`Error GeoJSON: ${r.data?.error || JSON.stringify(r.data)}`, 'error');
+      } else {
+        this.showToast('El resultado no contiene geometrías visualizables (0 features)', 'error');
+      }
+    },
+
+    extractAndAddGeoJsonFromSteps(steps, target='map') {
+      const features = [];
+      for (const step of steps) {
+        const data = (step.output_json?.data) || step.output_json || {};
+        if (data?.items) {
+          for (const item of data.items) {
+            for (const key of ['geom_geojson','intersection_geojson','geometry']) {
+              if (item[key]) {
+                try { features.push({ type:'Feature', geometry: typeof item[key]==='string' ? JSON.parse(item[key]) : item[key], properties:{...item} }); }
+                catch {}
+              }
+            }
+          }
+        }
+      }
+      if (features.length > 0) {
+        this.addFeaturesToMapTarget(features, target);
+        this.showToast(`${features.length} features añadidas al mapa`);
+      }
+    },
+
+    addFeaturesToMapTarget(features, target) {
+      const mapInst = target === 'chat' ? this.chatMapInstance : this.mapInstance;
+      if (!this._mapReady(mapInst)) return;
+
+      const sourceId = target === 'chat' ? 'chat-manual' : 'map-manual';
+      const featArr = target === 'chat' ? this.chatMapFeatures : this.mapFeatures;
+      featArr.push(...features);
+
+      const fc = { type: 'FeatureCollection', features: featArr };
+      const color = '#6366f1';
+
+      this._addGeoJsonLayers(
+        mapInst, sourceId, fc,
+        { 'fill-color': color, 'fill-opacity': 0.3 },
+        { 'line-color': color, 'line-width': 2 },
+        { 'circle-color': color, 'circle-radius': 6, 'circle-opacity': 0.8 }
+      );
+      this._fitToFeatures(mapInst, features, 20, 18);
+    },
+
+    // ── RUNS ─────────────────────────────────────────────
+    async loadRuns() {
+      this.runs.loading = true;
+      try {
+        const r = await this.api('GET', '/api/runs/?ordering=-created_at&limit=100');
+        if (r.ok) this.runs.list = r.data?.results || r.data || [];
+      } finally { this.runs.loading = false; }
+    },
+    get filteredRuns() {
+      const q = this.runs.filter.toLowerCase();
+      if (!q) return this.runs.list;
+      return this.runs.list.filter(r =>
+        (r.id+'').includes(q) || (r.status||'').includes(q) || (r.input_json?.goal||'').toLowerCase().includes(q)
+      );
+    },
+    async selectRun(run) {
+      this.runs.selected = run; this.runs.trace = [];
+      const r = await this.api('GET', `/api/runs/${run.id}/steps/`);
+      if (r.ok) this.runs.trace = (r.data?.results || r.data || []).map(s => ({...s, _open:false}));
+      const rd = await this.api('GET', `/api/runs/${run.id}/`);
+      if (rd.ok) this.runs.selected = rd.data;
+    },
+    // Lanza el run en segundo plano y sondea su avance hasta que termina.
+    // Devuelve la respuesta de GET /api/runs/{id}/ (o la del error).
+    async _executeRunLive(runId, onStep) {
+      const start = await this.api('POST', `/api/runs/${runId}/execute/?async=true`);
+      if (!start.ok) return start;
+      let after = 0, failures = 0;
+      for (;;) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const p = await this.api('GET', `/api/runs/${runId}/progress/?after=${after}`);
+        if (!p.ok) {
+          if (++failures >= 5) return p;
+          continue;
+        }
+        failures = 0;
+        after = p.data.last_idx;
+        if (onStep) (p.data.steps || []).forEach(onStep);
+        if (p.data.done) break;
+      }
+      return await this.api('GET', `/api/runs/${runId}/`);
+    },
+    // Texto del indicador de progreso tras registrarse un paso.
+    _progressLabel(step) {
+      const ms = step.latency_ms ? ` (${step.latency_ms} ms)` : '';
+      if (step.kind === 'tool') {
+        const mark = step.reused ? '↺' : (step.ok ? '✓' : '✗');
+        return `${mark} ${step.name}${ms} · siguiente paso…`;
+      }
+      if (step.name === 'run.start') return 'Planificando…';
+      if (step.name === 'llm.plan') return `Plan listo${ms} · ejecutando herramientas…`;
+      if (step.name === 'llm.replan.request') return 'Un paso falló · replanificando…';
+      if (step.name === 'llm.replan') return `Nuevo plan${ms} · ejecutando herramientas…`;
+      if (step.name === 'llm.synthesize') return 'Respuesta redactada · preparando el mapa…';
+      if (step.kind === 'error') return 'El run terminó con error';
+      return this.chat.progressText || 'Procesando…';
+    },
+    async executeRun(id) {
+      const r = await this._executeRunLive(id);
+      if (r.ok) { await this.selectRun(r.data); this.showToast('Run ejecutado'); }
+      else this.showToast('Error al ejecutar run','error');
+    },
+    async showRunOnMap(run) {
+      this.setPage('map');
+      await this.$nextTick();
+      // La primera vez el mapa aún no existe: sin esto no habría dónde pintar.
+      this.initMap();
+      const doShow = async () => {
+        const r = await this.api('GET', `/api/runs/${run.id}/geojson/`);
+        if (r.ok && r.data.features?.length > 0) {
+          this.addFinalGeoJsonToMap(r.data.features, 'map');
+        } else {
+          this.extractAndAddGeoJsonFromSteps(this.runs.trace, 'map');
+        }
+      };
+      this._runWhenMapReady(this.mapInstance, doShow);
+    },
+
+    // Render features con estilos data-driven por _feature_type
+    addFinalGeoJsonToMap(features, target) {
+      const mapInst = target === 'chat' ? this.chatMapInstance : this.mapInstance;
+      if (!this._mapReady(mapInst)) return;
+
+      const sourceId = target === 'chat' ? 'chat-highlight' : 'map-highlight';
+      const featArr  = target === 'chat' ? this.chatMapFeatures : this.mapFeatures;
+
+      // Eliminar highlight anterior sin tocar las capas de fondo
+      this._clearMapLayersWithPrefix(mapInst, sourceId);
+
+      // Resaltado al estilo aGIS: cada geometría con su halo debajo.
+      // 7 capas: relleno, contorno (halo + trazo), línea (halo + trazo), punto (halo + marca).
+      const fc = { type: 'FeatureCollection', features };
+      const byType = (result, source, neighbor, connection, fallback) => ['match', ['get', '_feature_type'],
+        'result', result, 'source', source, 'neighbor', neighbor, 'connection', connection, fallback];
+      const ftColor = byType('#f7ff00', '#22c55e', '#f97316', '#e2e8f0', '#f7ff00');
+      const isPolygon = ['match', ['geometry-type'], ['Polygon','MultiPolygon'], true, false];
+      const isLine    = ['match', ['geometry-type'], ['LineString','MultiLineString'], true, false];
+      const isPoint   = ['match', ['geometry-type'], ['Point','MultiPoint'], true, false];
+      const round = { 'line-join': 'round', 'line-cap': 'round' };
+
+      mapInst.addSource(sourceId, { type: 'geojson', data: fc });
+      const add = (suffix, type, filter, paint, layout) =>
+        mapInst.addLayer({ id: `${sourceId}-${suffix}`, type, source: sourceId, filter, paint, layout: layout || {} });
+
+      add('fill', 'fill', isPolygon,
+        { 'fill-color': ftColor, 'fill-opacity': byType(0.36, 0.3, 0.3, 0, 0.36) });
+      add('outline-glow', 'line', isPolygon,
+        { 'line-color': ftColor, 'line-width': 12, 'line-blur': 6, 'line-opacity': 0.58 }, round);
+      add('outline', 'line', isPolygon,
+        { 'line-color': ftColor, 'line-width': 3 }, round);
+      add('line-glow', 'line', isLine,
+        { 'line-color': ftColor, 'line-width': byType(16, 12, 12, 0, 16), 'line-blur': 6,
+          'line-opacity': byType(0.58, 0.45, 0.45, 0, 0.58) }, round);
+      add('line', 'line', isLine,
+        { 'line-color': ftColor, 'line-width': byType(6, 4, 4, 2, 6) }, round);
+      add('halo', 'circle', isPoint,
+        { 'circle-color': ftColor, 'circle-radius': 16, 'circle-blur': 0.6, 'circle-opacity': 0.5 });
+      add('circle', 'circle', isPoint,
+        { 'circle-color': ftColor, 'circle-radius': 7,
+          'circle-stroke-color': '#1e293b', 'circle-stroke-width': 2 });
+
+      featArr.push(...features);
+      this._fitToFeatures(mapInst, features, 40, 19);
+    },
+
+    openTrace(runId) {
+      const run = this.runs.list.find(r => r.id === runId);
+      if (run) { this.selectRun(run); this.setPage('runs'); }
+    },
+
+    // ── AGENTS ───────────────────────────────────────────
+    async loadAgents() {
+      const r = await this.api('GET', '/api/agents/');
+      if (r.ok) this.agents = r.data?.results || r.data || [];
+    },
+    openAgentForm(agent) {
+      this.agentForm.data = agent
+        ? { ...agent, tool_allowlist: [...(agent.tool_allowlist||[])],
+            gis_db_connections: JSON.parse(JSON.stringify(agent.gis_db_connections || [])) }
+        : { name:'', system_prompt:'Eres un agente espacial analítico.',
+            profile:'investigate', is_active:true, tool_allowlist:[], gis_db_connections:[] };
+      this.agentForm.inspecting = false;
+      this.agentForm.open = true;
+    },
+    get allToolNames() { return this.toolsList.map(t => t.name).sort(); },
+    toggleTool(name) {
+      const list = this.agentForm.data.tool_allowlist || [];
+      const idx = list.indexOf(name);
+      idx >= 0 ? list.splice(idx,1) : list.push(name);
+      this.agentForm.data.tool_allowlist = [...list];
+    },
+    selectAllTools() { this.agentForm.data.tool_allowlist = [...this.allToolNames]; },
+    get toolGroups() {
+      const groups = {};
+      for (const name of this.allToolNames) {
+        const prefix = name.includes('.') ? name.split('.')[0] : 'other';
+        if (!groups[prefix]) groups[prefix] = { prefix, tools: [] };
+        groups[prefix].tools.push(name);
+      }
+      return Object.values(groups).sort((a, b) => a.prefix.localeCompare(b.prefix));
+    },
+    selectGroupTools(tools) {
+      const list = new Set(this.agentForm.data.tool_allowlist || []);
+      tools.forEach(t => list.add(t));
+      this.agentForm.data.tool_allowlist = [...list];
+    },
+    deselectGroupTools(tools) {
+      const set = new Set(tools);
+      this.agentForm.data.tool_allowlist = (this.agentForm.data.tool_allowlist || []).filter(t => !set.has(t));
+    },
+    async saveAgent() {
+      const d = this.agentForm.data;
+      if (!d.name) { this.showToast('El nombre es requerido','error'); return; }
+      const r = await this.api(d.id?'PATCH':'POST', d.id?`/api/agents/${d.id}/`:'/api/agents/', d);
+      if (r.ok) {
+        Object.assign(this.agentForm.data, r.data);
+        await this.loadAgents();
+        if (!d.id) this.agentForm.open = false;
+        this.showToast(d.id?'Agente actualizado':'Agente creado');
+        if (r.data.inspect_error) this.showToast(`Inspect: ${r.data.inspect_error}`, 'error');
+      } else {
+        this.showToast(`Error: ${JSON.stringify(r.data)}`,'error');
+      }
+    },
+
+    // ── GIS connections ──────────────────────────────────
+    addGisConnection() {
+      if (!this.agentForm.data.gis_db_connections) this.agentForm.data.gis_db_connections = [];
+      const isFirst = this.agentForm.data.gis_db_connections.length === 0;
+      this.agentForm.data.gis_db_connections.push({
+        alias: isFirst ? 'main' : `bd${this.agentForm.data.gis_db_connections.length + 1}`,
+        host: '', port: 5432, db_name: '', user: '', password: '',
+        schema: 'public', sslmode: '', is_default: isFirst,
+      });
+    },
+    removeGisConnection(idx) {
+      const conns = this.agentForm.data.gis_db_connections;
+      const wasDefault = conns[idx]?.is_default;
+      conns.splice(idx, 1);
+      if (wasDefault && conns.length > 0) conns[0].is_default = true;
+    },
+    setDefaultGisConnection(idx) {
+      const conns = this.agentForm.data.gis_db_connections || [];
+      conns.forEach((c, i) => { c.is_default = (i === idx); });
+    },
+    async inspectAgentGis() {
+      const id = this.agentForm.data.id;
+      if (!id) { this.showToast('Guarda el agente primero','error'); return; }
+      this.agentForm.inspecting = true;
+      try {
+        const r = await this.api('POST', `/api/agents/${id}/inspect/`);
+        if (r.ok) {
+          Object.assign(this.agentForm.data, r.data);
+          await this.loadAgents();
+          this.showToast(`Catálogo actualizado: ${r.data.gis_layers_count} capas`);
+        } else {
+          this.showToast(r.data?.error || 'Error al inspeccionar', 'error');
+        }
+      } finally { this.agentForm.inspecting = false; }
+    },
+    async deleteAgent(agent) {
+      if (!confirm(`¿Eliminar agente "${agent.name}"?`)) return;
+      const r = await this.api('DELETE', `/api/agents/${agent.id}/`);
+      if (r.ok || r.status===204) { await this.loadAgents(); this.showToast('Agente eliminado'); }
+      else this.showToast('Error al eliminar','error');
+    },
+
+    // ── TOOLS ────────────────────────────────────────────
+    async loadTools() {
+      const r = await this.api('GET', '/api/tools/');
+      if (r.ok) this.toolsList = (r.data||[]).map(t => ({...t, _showSchema:false}));
+    },
+    get filteredTools() {
+      const q = this.toolSearch.toLowerCase();
+      if (!q) return this.toolsList;
+      return this.toolsList.filter(t => t.name.toLowerCase().includes(q)||(t.description||'').toLowerCase().includes(q));
+    },
+
+    // ── LAYERS ───────────────────────────────────────────
+    async loadLayers() {
+      const r = await this.api('GET', '/api/gis/layers/');
+      if (r.ok) { this.layersList = r.data || []; this.hasGlobalGis = this.layersList.length > 0; }
+    },
+    get activeLayersCatalog() {
+      if (this.layersAgentId) {
+        const agent = this.agents.find(a => a.id == this.layersAgentId);
+        return agent ? (agent.gis_layers_catalog || []) : [];
+      }
+      return this.hasGlobalGis ? this.layersList : [];
+    },
+    get filteredLayers() {
+      const q = this.layerSearch.toLowerCase();
+      if (!q) return this.activeLayersCatalog;
+      return this.activeLayersCatalog.filter(l => l.name.toLowerCase().includes(q)||(l.table||'').toLowerCase().includes(q));
+    },
+
+    // ── MAP (standalone) ─────────────────────────────────
+    initMap() {
+      if (this.mapInstance) { this.mapInstance.resize(); return; }
+
+      this.mapInstance = new maplibregl.Map({
+        container: 'map',
+        transformRequest: this._mvtTransformRequest(),
+        style: { version: 8, sources: {}, layers: [] },
+        center: [-3.703, 40.416],
+        zoom: 13,
+        pitchWithRotate: true,
+        attributionControl: false,
+      });
+
+      this.mapInstance.on('load', () => {
+        this.mapInstance._gaLoaded = true;
+        // Si el contenedor aún no tenía tamaño al crear el mapa (la página
+        // se estaba mostrando), el lienzo se queda en 400x300.
+        this.mapInstance.resize();
+        this.mapInstance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+        this.mapInstance.addControl(new BasemapSwitcherControl(), 'top-right');
+        this._registerMapHandlers(this.mapInstance);
+        this.onMapAgentChange();
+
+        const updateMapCtx = () => {
+          const b = this.mapInstance.getBounds();
+          this.mapZoom = this.mapInstance.getZoom();
+          this.mapBbox = {
+            west: +b.getWest().toFixed(6), south: +b.getSouth().toFixed(6),
+            east: +b.getEast().toFixed(6), north: +b.getNorth().toFixed(6),
+          };
+        };
+        this.mapInstance.on('moveend', updateMapCtx);
+        this.mapInstance.on('zoomend', updateMapCtx);
+      });
+    },
+
+    // Carga las capas del agente (o del catálogo global) como teselas vectoriales
+    async onMapAgentChange() {
+      const mapInst = this.mapInstance;
+      this.mapDbLayers = [];
+      if (!this._mapReady(mapInst)) return;
+
+      const reqId = (this._mapMvtReq = (this._mapMvtReq || 0) + 1);
+      this._clearMapLayersWithPrefix(mapInst, 'ui-mvt-');
+
+      const agentId = this.mapAgentId ? parseInt(this.mapAgentId) : 0;
+      if (!agentId && !this.hasGlobalGis) return;
+
+      this.mapDbLoading = true;
+      const bridge = await this._fetchMvtBridge(agentId);
+      if (reqId !== this._mapMvtReq) return;   // cambió de agente mientras tanto
+      this.mapDbLoading = false;
+      if (!bridge) return;
+
+      this._applyMvtBridge(mapInst, bridge);
+      this.mapMvtMinZoom = bridge.min_zoom;
+      this.mapDbLayers = (bridge.layers || []).map(l => ({
+        name: l.name, color: l.color, visible: true,
+        styleIds: (l.style_layers || []).map(d => d.id),
+      }));
+    },
+
+    toggleMapDbLayerVisibility(layerName) {
+      const entry = this.mapDbLayers.find(l => l.name === layerName);
+      if (!entry || !this._mapReady(this.mapInstance)) return;
+      entry.visible = !entry.visible;
+      const vis = entry.visible ? 'visible' : 'none';
+      entry.styleIds.forEach(id => {
+        if (this.mapInstance.getLayer(id)) {
+          try { this.mapInstance.setLayoutProperty(id, 'visibility', vis); } catch {}
+        }
+      });
+    },
+
+    addGeoJsonToMap() {
+      this.mapError = '';
+      try {
+        const geojson = JSON.parse(this.mapGeoJsonInput.trim());
+        const features = geojson.type==='FeatureCollection' ? geojson.features :
+          geojson.type==='Feature' ? [geojson] : [{type:'Feature',geometry:geojson,properties:{}}];
+        this.addFeaturesToMapTarget(features, 'map');
+        this.mapGeoJsonInput = '';
+        this.showToast(`${features.length} features añadidas`);
+      } catch(e) { this.mapError = `JSON inválido: ${e.message}`; }
+    },
+
+    fitMapToFeatures() {
+      if (this.mapInstance && this.mapFeatures.length > 0) {
+        this._fitToFeatures(this.mapInstance, this.mapFeatures, 20);
+      }
+    },
+
+    clearMapFeatures() {
+      this.mapFeatures = [];
+      if (!this._mapReady(this.mapInstance)) return;
+      this._clearMapLayersWithPrefix(this.mapInstance, 'map-manual');
+      this._clearMapLayersWithPrefix(this.mapInstance, 'map-highlight');
+    },
+
+    // ── 3D TOGGLES ───────────────────────────────────────
+    toggleChatMap3D() {
+      this.chatMap3D = !this.chatMap3D;
+      this.chatMapInstance?.easeTo({ pitch: this.chatMap3D ? 45 : 0, duration: 600 });
+    },
+    toggleMap3D() {
+      this.map3D = !this.map3D;
+      this.mapInstance?.easeTo({ pitch: this.map3D ? 45 : 0, duration: 600 });
+    },
+
+    // ── HELPERS ──────────────────────────────────────────
+    formatDate(d) { if(!d)return''; return new Date(d).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}); },
+    statusClass(s) {
+      return ({pending:'bg-slate-700 text-slate-300',running:'bg-blue-900 text-blue-300',
+               completed:'bg-green-900 text-green-300',failed:'bg-red-900 text-red-300'})[s]||'bg-slate-700 text-slate-300';
+    },
+    stepIcon(kind) { return ({tool:'🔧',plan:'📋',verify:'✅',replan:'🔄',synthesize:'✍️',llm:'🤖'})[kind]||'•'; },
+    stepBadgeClass(status) {
+      return ({verified:'bg-green-900 text-green-300',refuted:'bg-red-900 text-red-300',
+               inconclusive:'bg-amber-900 text-amber-300',not_evaluated:'bg-slate-700 text-slate-400'})[status]||'bg-slate-700 text-slate-400';
+    },
+    geomKindClass(kind) {
+      return ({point:'bg-blue-900 text-blue-300',line:'bg-green-900 text-green-300',
+               polygon:'bg-amber-900 text-amber-300',multipolygon:'bg-orange-900 text-orange-300',
+               multilinestring:'bg-teal-900 text-teal-300'})[(kind||'').toLowerCase()]||'bg-slate-700 text-slate-400';
+    },
+    // El texto lo escribe el LLM a partir de datos de la BD: se sanea siempre.
+    renderMarkdown(text) {
+      if (!text) return '';
+      try { return DOMPurify.sanitize(marked.parse(text)); } catch { return this.escapeHtml(text); }
+    },
+    escapeHtml(text) { const d=document.createElement('div'); d.textContent=text; return d.innerHTML; },
+    randomColor() {
+      return ['#6366f1','#10b981','#f59e0b','#ef4444','#3b82f6','#8b5cf6','#ec4899'][Math.floor(Math.random()*7)];
+    },
+  };
+}

@@ -32,6 +32,25 @@ Responde en español.
 """.strip()
 
 
+# Catálogo de capas del agente demo. Las tools solo ven las capas del catálogo
+# del agente, así que sin esto el agente no podría consultar nada.
+DEMO_LAYERS = [
+    {
+        "name": name,
+        "table": name,
+        "geom_col": "the_geom",
+        "id_col": "id",
+        "fields": ["name", "category"],
+        "filter_fields": ["name", "category"],
+        "geometry_kind": kind,
+    }
+    for name, kind in (
+        ("demo_points", "point"),
+        ("demo_lines", "line"),
+        ("demo_polygons", "polygon"),
+    )
+]
+
 VECTOR_SQL = """
 CREATE EXTENSION IF NOT EXISTS postgis;
 
@@ -205,22 +224,18 @@ def bootstrap_vector_data(reset: bool = True) -> None:
 def bootstrap_agent() -> Agent:
     print(">> Creando/actualizando agente demo...")
 
+    # Todas las tools GIS registradas (cargadas por django.setup()).
+    from agents_tools.registry import REGISTRY
+    demo_tools = sorted(tool.name for tool in REGISTRY.list())
+
     agent, created = Agent.objects.update_or_create(
         name=AGENT_NAME,
         defaults={
             "system_prompt": AGENT_SYSTEM_PROMPT,
             "is_active": True,
             "profile": "rich",
-            "tool_allowlist": [
-                "utils.ping",
-                "utils.now",
-                "spatial.summary",
-                "spatial.context_pack",
-                "spatial.query_layer",
-                "spatial.nearby",
-                "spatial.intersects",
-                "spatial.network_trace",
-            ],
+            "tool_allowlist": demo_tools,
+            "gis_layers_catalog": DEMO_LAYERS,
         },
     )
 
@@ -230,46 +245,6 @@ def bootstrap_agent() -> Agent:
         print(f"   - Agent actualizado: {agent.name} (id={agent.id})")
 
     return agent
-
-
-def print_settings_snippet() -> None:
-    print("\nAñade esto en geoagents/settings.py si aún no lo tienes:\n")
-    print(
-        '''
-AGENTS_GIS_LAYERS = [
-    {
-        "name": "demo_points",
-        "table": "demo_points",
-        "geom_col": "the_geom",
-        "id_col": "id",
-        "fields": ["name", "category"],
-        "filter_fields": ["name", "category"],
-        "geometry_kind": "POINT",
-    },
-    {
-        "name": "demo_lines",
-        "table": "demo_lines",
-        "geom_col": "the_geom",
-        "id_col": "id",
-        "fields": ["name", "category"],
-        "filter_fields": ["name", "category"],
-        "geometry_kind": "LINESTRING",
-    },
-    {
-        "name": "demo_polygons",
-        "table": "demo_polygons",
-        "geom_col": "the_geom",
-        "id_col": "id",
-        "fields": ["name", "category"],
-        "filter_fields": ["name", "category"],
-        "geometry_kind": "POLYGON",
-    },
-]
-
-AGENTS_MAX_PLANNER_TOOL_STEPS = 5
-'''.strip()
-    )
-    print()
 
 
 def print_test_payloads(agent: Agent) -> None:
@@ -344,7 +319,6 @@ def main():
     print("=== BOOTSTRAP GEOAGENTS ===")
     bootstrap_vector_data(reset=True)
     agent = bootstrap_agent()
-    print_settings_snippet()
     print_test_payloads(agent)
     print("\nBootstrap completado.")
 

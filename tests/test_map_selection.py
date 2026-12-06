@@ -321,10 +321,9 @@ class SelectionGeoJsonTests(TestCase):
         self.assertEqual(resp.data["total"], 1)
         self.assertEqual(resp.data["features"][0]["properties"]["fid"], 3)
 
-    def test_geojson_endpoint_never_runs_legacy_final_sql(self):
+    def test_geojson_endpoint_computes_selection_for_old_runs(self):
         run = Run.objects.create(
             agent=self.agent, user=self.user, status="succeeded",
-            final_sql="SELECT ST_AsGeoJSON(the_geom) AS geom_geojson FROM msel_portales",
             output_json={
                 "plan": {"steps": []},
                 "executed_outputs": [
@@ -340,6 +339,18 @@ class SelectionGeoJsonTests(TestCase):
         self.assertEqual(resp.status_code, 200, resp.content)
         self.assertEqual([f["properties"]["fid"] for f in resp.data["features"]], [4])
         self.assertNotIn("final_sql", self._client().get(f"/api/runs/{run.pk}/").data)
+
+    def test_geojson_endpoint_works_for_direct_tool_runs(self):
+        run = Run.objects.create(
+            agent=self.agent, user=self.user, status="succeeded",
+            output_json={
+                "ok": True, "tool": "spatial.query_layer", "error": "",
+                "data": {"layer": "portales", "items": [{"id": 4}]},
+            },
+        )
+        resp = self._client().get(f"/api/runs/{run.pk}/geojson/")
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual([f["properties"]["fid"] for f in resp.data["features"]], [4])
 
     def test_geojson_endpoint_is_empty_when_nothing_to_show(self):
         run = Run.objects.create(agent=self.agent, user=self.user, status="succeeded")
@@ -370,7 +381,7 @@ class SelectionGeoJsonTests(TestCase):
         run.refresh_from_db()
 
         self.assertEqual(run.status, "succeeded", run.error)
-        self.assertEqual(run.final_sql, "")
+        self.assertFalse(hasattr(run, "final_sql"))
         self.assertEqual(
             run.output_json["map_selection"]["layers"],
             [{"layer": "portales", "role": "result", "ids": ["2", "5"]}],

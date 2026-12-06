@@ -1,14 +1,14 @@
 # GeoAgents Framework Diagrams
 
-Este documento describe visualmente la arquitectura de **GeoAgents**.
+This document describes the architecture of **GeoAgents** visually.
 
-Los diagramas están escritos en **Mermaid**, lo que permite renderizado automático en GitHub y sistemas de documentación.
+The diagrams are written in **Mermaid**, which allows automatic rendering on GitHub and in documentation systems.
 
 ---
 
-# Arquitectura completa del framework
+# Full framework architecture
 
-Este diagrama muestra los componentes principales del framework en su estado actual.
+This diagram shows the main components of the framework in its current state.
 
 ```mermaid
 flowchart TD
@@ -41,9 +41,9 @@ D --> P[(RunStep Database)]
 
 ---
 
-# Pipeline real de un run
+# Actual pipeline of a run
 
-Este diagrama muestra el pipeline interno actual.
+This diagram shows the current internal pipeline.
 
 ```mermaid
 sequenceDiagram
@@ -94,7 +94,7 @@ API-->>User: run completed
 
 ---
 
-# Ciclo lógico del agente
+# Logical agent cycle
 
 ```mermaid
 flowchart LR
@@ -111,7 +111,7 @@ E -->|No| F[Synthesize]
 
 # Planner -> Tools interaction
 
-Este diagrama explica cómo el planner decide qué tools usar según el objetivo.
+This diagram explains how the planner decides which tools to use depending on the goal.
 
 ```mermaid
 flowchart TD
@@ -134,9 +134,9 @@ H --> I
 
 ---
 
-# Arquitectura interna del Agent
+# Internal architecture of the Agent
 
-Este diagrama muestra los componentes de un agente.
+This diagram shows the components of an agent.
 
 ```mermaid
 flowchart TD
@@ -152,13 +152,13 @@ Profile --> Rich
 Profile --> Investigate
 ```
 
-Los perfiles modifican la profundidad del plan y la agresividad del análisis.
+Profiles change the depth of the plan and how aggressive the analysis is.
 
 ---
 
-# Lógica del postprocessor
+# Postprocessor logic
 
-El postprocessor sigue siendo una de las piezas clave del framework.
+The postprocessor remains one of the key pieces of the framework.
 
 ```mermaid
 flowchart TD
@@ -177,7 +177,7 @@ RemoveRedundancy --> FinalPlan[Normalized Plan]
 
 # GIS Layer Inference
 
-El sistema puede inferir capas automáticamente.
+The system can infer layers automatically.
 
 ```mermaid
 flowchart TD
@@ -197,13 +197,13 @@ LineLayer --> LayerCatalog
 LayerCatalog --> SelectedLayer
 ```
 
-Esto permite que el agente no tenga que conocer los nombres exactos de las capas.
+This means the agent does not need to know the exact layer names.
 
 ---
 
-# Referencias entre pasos
+# References between steps
 
-GeoAgents soporta referencias entre outputs previos y args posteriores.
+GeoAgents supports references between earlier outputs and later args.
 
 ```mermaid
 flowchart TD
@@ -216,11 +216,11 @@ O1 --> R[$step:s1.data.features.0.centroid]
 R --> S2[Step s2: spatial.nearby]
 ```
 
-Esto permite un pipeline multi-tool real y trazable.
+This enables a real, traceable multi-tool pipeline.
 
 ---
 
-# Verificación por step
+# Per-step verification
 
 ```mermaid
 flowchart TD
@@ -237,7 +237,7 @@ D -->|No criteria| H[not_evaluated]
 
 ---
 
-# Replan básico
+# Basic replan
 
 ```mermaid
 flowchart TD
@@ -295,7 +295,7 @@ TraceOutput --> Stats[stats]
 
 # Synthesizer Architecture
 
-El synthesizer convierte los resultados en texto.
+The synthesizer turns the results into text.
 
 ```mermaid
 flowchart TD
@@ -309,18 +309,18 @@ LLM --> Response
 Response --> FinalText
 ```
 
-El synthesizer utiliza:
+The synthesizer uses:
 
-* facts estructurados
-* resultados de tools
+* structured facts
+* tool results
 * verification summary
-* el goal original
+* the original goal
 
 ---
 
 # Component map
 
-Este diagrama muestra la arquitectura del framework como sistema modular.
+This diagram shows the architecture of the framework as a modular system.
 
 ```mermaid
 flowchart LR
@@ -369,7 +369,7 @@ M --> N
 
 # Conceptual positioning
 
-GeoAgents se sitúa conceptualmente en la siguiente categoría.
+Conceptually, GeoAgents sits in the following category.
 
 ```mermaid
 flowchart LR
@@ -386,11 +386,11 @@ SpatialAgents --> GeospatialReasoning
 SpatialAgents --> VerifiableSpatialWorkflows
 ```
 
-GeoAgents introduce razonamiento geoespacial estructurado con verificación y trazabilidad.
+GeoAgents introduces structured geospatial reasoning with verification and traceability.
 
 ---
 
-# Resumen conceptual
+# Conceptual summary
 
 ```mermaid
 flowchart TD
@@ -408,15 +408,15 @@ Explanation --> FinalAnswer[Final Answer]
 
 ---
 
-# Conclusión
+# Conclusion
 
-GeoAgents combina:
+GeoAgents combines:
 
-* agentes IA
-* herramientas GIS
-* inferencia espacial
-* verificación de hipótesis
-* síntesis explicativa
-* trazabilidad operativa
+* AI agents
+* GIS tools
+* spatial inference
+* hypothesis verification
+* explanatory synthesis
+* operational traceability
 
-para crear un **motor de análisis geoespacial autónomo, trazable y extensible**.
+to create an **autonomous, traceable and extensible geospatial analysis engine**.

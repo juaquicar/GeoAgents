@@ -29,8 +29,19 @@ plan -> execute -> verify -> optional replan -> synthesize
 
 It is aimed at GIS applications, telecom and utility network analysis, digital twins and other systems that need answers grounded in spatial data.
 
+## Screenshots
+
+| Chat and map | Run trace |
+| --- | --- |
+| ![Chat next to the map, with a traced route highlighted](docs/img/viewer-chat.jpg) | ![Step-by-step trace of a run](docs/img/viewer-runs.png) |
+
+![Map page: points that intersect the demo zones, highlighted over the agent layers](docs/img/viewer-map.jpg)
+
+The demo layers (`demo_points`, `demo_lines`, `demo_polygons`) come from `scripts/bootstrap_geoagents_db.py`.
+
 ## Contents
 
+* [Screenshots](#screenshots)
 * [How it works](#how-it-works)
 * [Installation](#installation)
 * [Quick start](#quick-start)
@@ -201,6 +212,15 @@ The bundled frontend (`/`) is a chat next to a MapLibre GL map:
 * each step is shown as it finishes, and the features in the answer are highlighted on the map
 * click a feature to identify it
 
+Its source is in [`frontend/`](frontend/) (Vite, Alpine.js, MapLibre GL, Tailwind CSS). The built bundle is committed in `frontend/dist` and served by Django, so running GeoAgents does not need Node. To work on the viewer:
+
+```bash
+cd frontend
+npm install
+npm run dev      # dev server with hot reload; proxies /api to 127.0.0.1:8000
+npm run build    # regenerate frontend/dist before committing
+```
+
 ## Configuration
 
 Settings are read from `.env`. [`.env.example`](.env.example) has the full list; these are the ones you are most likely to touch:
@@ -248,8 +268,8 @@ python manage.py eval_planner --min-pass-rate 0.9   # needs OPENAI_API_KEY
 * **OpenAI only.** The LLM client targets the OpenAI API; other providers are not supported yet.
 * **Background runs live in the web process.** They run in threads, so a restart interrupts them (the run can be relaunched once it goes stale) and there is no shared queue across processes.
 * **Network tools load the segments of the requested extent into memory.** They work well on district-sized networks; very large graphs need a pgRouting backend, which is on the roadmap.
-* **The viewer is a single HTML page** with no build step, meant as a reference client rather than a product UI.
-* **Most of the documentation in `docs/` is in Spanish.** Translations are welcome.
+* **The viewer is a reference client**, not a product UI.
+* **Prompts, answers and the viewer UI are in Spanish.** The planner and synthesizer prompts are written in Spanish and the synthesizer is told to answer in Spanish.
 
 ## Documentation
 
@@ -272,7 +292,7 @@ Code layout:
 * `agents_llm`: planner, plan validation and normalization, synthesizer, evals
 * `agents_gis`: GIS tools, layer introspection, vector tiles
 * `agents_tools`: tool registry and execution layer
-* `templates/index.html`: chat and map viewer
+* `frontend/`: chat and map viewer (Vite, Alpine.js, MapLibre GL, Tailwind); its build is committed in `frontend/dist`
 
 ## Roadmap
 
@@ -288,7 +308,7 @@ Under consideration, in no fixed order:
 
 ## Contributing
 
-Contributions are welcome: bug reports, new tools, tests, documentation and translations. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the development setup, how to add a tool and what a pull request should include. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome: bug reports, new tools, tests and documentation. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the development setup, how to add a tool and what a pull request should include. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

@@ -25,4 +25,4 @@ curl -X POST http://localhost:8000/api/runs/<id>/execute/ -H "Authorization: Tok
 curl http://localhost:8000/api/runs/<id>/trace/ -H "Authorization: Token YOUR_TOKEN"
 ```
 
-See [`docs/examples.md`](../docs/examples.md) and [`docs/manual_regression.md`](../docs/manual_regression.md) (in Spanish) for the expected results.
+See [`docs/examples.md`](../docs/examples.md) and [`docs/manual_regression.md`](../docs/manual_regression.md) for the expected results.

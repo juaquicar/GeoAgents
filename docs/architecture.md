@@ -1,32 +1,32 @@
 # GeoAgents Architecture
 
-GeoAgents es un **framework de agentes de inteligencia artificial especializados en análisis geoespacial (GIS)**, con una arquitectura suficientemente general como para soportar también agentes no GIS cuando el dominio no requiera capacidades espaciales.
+GeoAgents is a **framework of AI agents specialized in geospatial (GIS) analysis**, with an architecture general enough to also support non-GIS agents when the domain does not require spatial capabilities.
 
-El objetivo del framework es permitir que agentes IA puedan:
+The goal of the framework is to let AI agents:
 
-* interpretar preguntas espaciales o analíticas
-* seleccionar herramientas automáticamente
-* ejecutar análisis sobre datos estructurados o geoespaciales
-* verificar hipótesis sobre los resultados obtenidos
-* replanificar cuando la evidencia no confirma la hipótesis inicial
-* sintetizar resultados en lenguaje natural
-* persistir memoria operacional y episódica reutilizable
+* interpret spatial or analytical questions
+* select tools automatically
+* run analyses on structured or geospatial data
+* verify hypotheses about the results obtained
+* replan when the evidence does not confirm the initial hypothesis
+* synthesize results in natural language
+* persist reusable operational and episodic memory
 
-El framework está diseñado para ser:
+The framework is designed to be:
 
 * modular
 * reproducible
-* seguro
+* secure
 * observable
 * extensible
-* trazable
-* verificable
+* traceable
+* verifiable
 
 ---
 
-# Arquitectura general
+# General architecture
 
-El flujo completo de ejecución actual es:
+The current end-to-end execution flow is:
 
 ```text
 User request
@@ -65,27 +65,27 @@ Persistent run intelligence
 └── Episode memory
 ```
 
-En forma resumida:
+In short:
 
 ```text
 plan -> execute -> verify -> optional replan -> synthesize -> persist memory
 ```
 
-La arquitectura actual ya permite afirmar que GeoAgents implementa un ciclo de agente secuencial con:
+With the current architecture, GeoAgents can be said to implement a sequential agent cycle with:
 
-* planificación
-* ejecución multi-tool
-* verificación de hipótesis
-* replanificación básica
-* trazabilidad persistida
-* memoria operacional de runs
-* memoria episódica derivada
+* planning
+* multi-tool execution
+* hypothesis verification
+* basic replanning
+* persisted traceability
+* operational run memory
+* derived episodic memory
 
 ---
 
-# Componentes principales
+# Main components
 
-El framework se divide conceptualmente en cuatro áreas principales:
+The framework is conceptually divided into four main areas:
 
 ```text
 agents_core
@@ -94,19 +94,19 @@ agents_gis
 agents_tools
 ```
 
-Y una quinta capacidad transversal ya consolidada:
+And a fifth, cross-cutting capability that is already consolidated:
 
 ```text
 persistent intelligence
 ```
 
-Esta inteligencia persistente no vive como un módulo aislado de producto, sino como una capa de consolidación sobre `Run`, `RunStep`, `run_memory` y `episode`.
+This persistent intelligence does not live as an isolated product module, but as a consolidation layer on top of `Run`, `RunStep`, `run_memory` and `episode`.
 
 ---
 
 # agents_core
 
-Contiene el motor operativo del framework.
+Contains the operational engine of the framework.
 
 ```text
 agents_core
@@ -117,108 +117,108 @@ agents_core
 ├── serializers.py
 ├── views.py
 ├── urls.py
-├── heuristics.py
+├── heuristics/
 └── memory.py
 ```
 
 ## models
 
-Define las entidades persistentes principales, especialmente:
+Defines the main persistent entities, in particular:
 
 * `Agent`
 * `Run`
 * `RunStep`
 
-Estas permiten:
+These make it possible to:
 
-* persistir ejecuciones
-* auditar el ciclo del agente
-* exponer resultados por API
-* reproducir análisis
-* almacenar memoria derivada del comportamiento del run
+* persist executions
+* audit the agent cycle
+* expose results through the API
+* reproduce analyses
+* store memory derived from the behavior of the run
 
-En la práctica, `Run` ya no es solo un contenedor transaccional de ejecución. También es la unidad base de memoria operacional del framework.
+In practice, `Run` is no longer just a transactional execution container. It is also the base unit of the framework's operational memory.
 
-### Campos destacados de Run
+### Notable Run fields
 
-| Campo | Tipo | Propósito |
+| Field | Type | Purpose |
 |---|---|---|
-| `session_id` | CharField | Agrupa runs en conversaciones multi-turno. El planner recibe historial condensado de la sesión. |
-| `input_json.goal` | str | Objetivo en lenguaje natural. |
-| `input_json.tool_call` | object | Invocación directa de una tool (bypass del planner). |
-| `input_json.map_context.bbox` | object | Bounding box del mapa activo; se inyecta automáticamente en tools espaciales. |
+| `session_id` | CharField | Groups runs into multi-turn conversations. The planner receives a condensed history of the session. |
+| `input_json.goal` | str | Goal in natural language. |
+| `input_json.tool_call` | object | Direct invocation of a tool (bypasses the planner). |
+| `input_json.map_context.bbox` | object | Bounding box of the active map; it is injected automatically into spatial tools. |
 
-### Campos destacados de Agent
+### Notable Agent fields
 
-| Campo | Tipo | Propósito |
+| Field | Type | Purpose |
 |---|---|---|
-| `system_prompt` | TextField | **Configurador de dominio temático.** Define vocabulario, capas disponibles y restricciones del agente. Ver sección Domain Configuration. |
-| `profile` | CharField | `compact` / `rich` / `investigate` — afecta al plan y la síntesis. |
-| `tool_allowlist` | JSONField | Tools que puede usar este agente. |
-| `gis_db_connections` | JSONField | Conexiones a BBDDs GIS propias del agente. |
-| `gis_layers_catalog` | JSONField | Catálogo de capas GIS (auto-generado por introspección). |
+| `system_prompt` | TextField | **Thematic domain configurator.** Defines the agent's vocabulary, available layers and restrictions. See the Domain Configuration section. |
+| `profile` | CharField | `compact` / `rich` / `investigate` — affects the plan and the synthesis. |
+| `tool_allowlist` | JSONField | Tools this agent is allowed to use. |
+| `gis_db_connections` | JSONField | Connections to the agent's own GIS databases. |
+| `gis_layers_catalog` | JSONField | GIS layer catalog (auto-generated by introspection). |
 
 ### Domain Configuration
 
-GeoAgents es **agnóstico al dominio temático**. El mismo motor funciona para infraestructura de telecomunicaciones, catastro, vegetación, activos urbanos o cualquier otro tipo de datos GIS.
+GeoAgents is **agnostic to the thematic domain**. The same engine works for telecommunications infrastructure, cadastre, vegetation, urban assets or any other kind of GIS data.
 
-El `system_prompt` del agente es el punto de configuración del dominio. El planner LLM lo usa para interpretar la terminología del usuario y mapearla a las capas reales del catálogo.
+The agent's `system_prompt` is the domain configuration point. The LLM planner uses it to interpret the user's terminology and map it to the actual layers in the catalog.
 
-Ver ejemplos de `system_prompt` por dominio en `CLAUDE.md`.
+See [`agents.md`](agents.md) for `system_prompt` guidance.
 
 ## runner
 
-Es la pieza central del ciclo de ejecución.
+This is the central piece of the execution cycle.
 
-Responsabilidades principales:
+Main responsibilities:
 
-* arrancar el run
-* invocar al planner
-* validar límites operativos
-* ejecutar steps tool
-* resolver referencias entre pasos
-* aplicar retries y control básico de ejecución
-* evaluar verificaciones
-* lanzar replans cuando aplica
-* invocar al synthesizer
-* guardar resultado final en `Run`
-* persistir inteligencia del run al finalizar
+* start the run
+* invoke the planner
+* validate operational limits
+* execute tool steps
+* resolve references between steps
+* apply retries and basic execution control
+* evaluate verifications
+* trigger replans when applicable
+* invoke the synthesizer
+* save the final result in `Run`
+* persist the run's intelligence on completion
 
-El runner es quien convierte una configuración de agente en una ejecución real, verificable y persistida.
+The runner is what turns an agent configuration into a real, verifiable and persisted execution.
 
-En el estado actual, soporta dos modos principales:
+In its current state, it supports two main modes:
 
-* ejecución planificada a partir de `goal`
-* ejecución directa de una tool vía `tool_call`
+* planned execution starting from a `goal`
+* direct execution of a tool via `tool_call`
 
-### Ejecución paralela de steps
+### Parallel step execution
 
-El runner agrupa los steps del plan en **oleadas (waves)** de ejecución paralela.
-Dos steps van en la misma wave si ninguno depende del otro (ni por `depends_on` ni por referencias `$step:`).
-Las waves se calculan en `_compute_parallel_waves()` y se ejecutan con `ThreadPoolExecutor` (máx. 4 workers).
+The runner groups the plan's steps into **waves** of parallel execution.
+Two steps go in the same wave if neither depends on the other (neither through `depends_on` nor through `$step:` references).
+The waves are computed in `_compute_parallel_waves()` and executed with `ThreadPoolExecutor` (max. 4 workers).
 
-Ejemplo de plan con paralelismo implícito:
+Example of a plan with implicit parallelism:
 ```json
 [
   {"id": "s1", "depends_on": []},      // wave 1 ┐
-  {"id": "s2", "depends_on": []},      // wave 1 ┘ → ejecutan en paralelo
-  {"id": "s3", "depends_on": ["s1"]}   // wave 2   → espera a s1
+  {"id": "s2", "depends_on": []},      // wave 1 ┘ → run in parallel
+  {"id": "s3", "depends_on": ["s1"]}   // wave 2   → waits for s1
 ]
 ```
 
-### Replan automático
+### Automatic replan
 
-El runner puede replantear (llamar al planner de nuevo) cuando:
-* un step falla (`ok=False`) con política `on_fail=abort`
-* un step verifica con hipótesis `refuted` o `inconclusive` y tiene `can_replan=True`
+The runner can replan (call the planner again) when:
+* a step fails (`ok=False`) with the `on_fail=abort` policy
+* a step is verified with a `refuted` or `inconclusive` hypothesis and has `can_replan=True`
 
-El contexto de replan incluye `replan_reason` y `replan_hint` para orientar al LLM hacia una estrategia alternativa.
+The replan context includes `replan_reason` and `replan_hint` to steer the LLM towards an alternative strategy.
 
 ## steps
 
-Persistencia y logging técnico del ciclo.
+Persistence and technical logging of the cycle.
 
-Cada paso significativo del proceso queda reflejado en `RunStep`, por ejemplo:
+Every significant step of the process is recorded in `RunStep`, for example:
 
 * `run.start`
 * `llm.plan`
@@ -228,60 +228,60 @@ Cada paso significativo del proceso queda reflejado en `RunStep`, por ejemplo:
 * `planner.result`
 * `tool.result`
 * `run.end`
-* errores de ejecución
+* execution errors
 
-Esto aporta:
+This provides:
 
-* observabilidad
-* trazabilidad
+* observability
+* traceability
 * debugging
-* análisis post-mortem
-* reconstrucción del ciclo del agente
+* post-mortem analysis
+* reconstruction of the agent cycle
 
 ## memory
 
-Esta pieza consolida la inteligencia persistente del framework.
+This piece consolidates the framework's persistent intelligence.
 
-Responsabilidades principales:
+Main responsibilities:
 
-* derivar memoria estructurada desde `Run`
-* resumir secuencia de herramientas usadas
-* clasificar dominio y tipo de análisis
-* consolidar estado de verificación final
-* detectar modos de fallo
-* generar episodio reutilizable
-* producir recomendaciones estratégicas para futuros arranques
+* derive structured memory from `Run`
+* summarize the sequence of tools used
+* classify domain and analysis type
+* consolidate the final verification status
+* detect failure modes
+* generate a reusable episode
+* produce strategic recommendations for future starts
 
-Esta capa transforma una ejecución puntual en conocimiento operativo reutilizable.
+This layer turns a one-off execution into reusable operational knowledge.
 
 ## heuristics
 
-Agrupa lógica heurística reutilizable para análisis de resultados, clasificación de ejecución y sugerencias de estrategia.
+Groups reusable heuristic logic for result analysis, execution classification and strategy suggestions.
 
-Esta capa no sustituye al planner, pero reduce fragilidad y permite construir comportamiento más estable sobre ejecuciones ya observadas.
+This layer does not replace the planner, but it reduces fragility and makes it possible to build more stable behavior on top of executions already observed.
 
-**Principio de diseño: domain-agnostic.** Las heurísticas solo responden a keywords de operación espacial genérica (ruta, proximidad, intersección, agrupación). Los nombres de capa y términos específicos de sector (infraestructura, catastro, vegetación…) no se hardcodean aquí — son responsabilidad del `system_prompt` del agente y del LLM planner.
+**Design principle: domain-agnostic.** The heuristics only respond to keywords for generic spatial operations (route, proximity, intersection, grouping). Layer names and sector-specific terms (infrastructure, cadastre, vegetation…) are not hardcoded here — they are the responsibility of the agent's `system_prompt` and of the LLM planner.
 
 ## serializers / views / urls
 
-Exponen el contrato HTTP del framework.
+They expose the framework's HTTP contract.
 
-Actualmente la API permite:
+The API currently allows you to:
 
-* listar agentes
-* crear runs
-* ejecutar runs
-* consultar pasos persistidos
-* consultar trace completo
-* recuperar `run_memory`
-* recuperar `episode`
-* filtrar runs por memoria persistida
+* list agents
+* create runs
+* execute runs
+* query persisted steps
+* query the full trace
+* retrieve `run_memory`
+* retrieve `episode`
+* filter runs by persisted memory
 
 ---
 
 # agents_llm
 
-Contiene la lógica LLM del sistema.
+Contains the system's LLM logic.
 
 ```text
 agents_llm
@@ -296,11 +296,11 @@ agents_llm
 
 ## planner
 
-Responsable de convertir una petición en un plan estructurado.
+Responsible for turning a request into a structured plan.
 
-El planner no ejecuta nada. Devuelve JSON con steps.
+The planner does not execute anything. It returns JSON with steps.
 
-Ejemplo mínimo:
+Minimal example:
 
 ```json
 {
@@ -321,7 +321,7 @@ Ejemplo mínimo:
 }
 ```
 
-El planner puede incluir además:
+The planner can also include:
 
 * `required`
 * `depends_on`
@@ -334,65 +334,65 @@ El planner puede incluir además:
 * `retry_backoff_s`
 * `can_replan`
 
-Con esto, el planner deja de ser un simple generador de steps y pasa a definir un contrato verificable de ejecución.
+With this, the planner stops being a simple step generator and instead defines a verifiable execution contract.
 
 ## validate_plan
 
-La validación del plan garantiza que el contrato sea correcto.
+Plan validation guarantees that the contract is correct.
 
-Verifica, entre otras cosas:
+It checks, among other things:
 
-* estructura JSON
-* tipos de step válidos
-* unicidad de ids
-* dependencias válidas
-* tools permitidas
-* semántica básica de `success_criteria`
+* JSON structure
+* valid step types
+* uniqueness of ids
+* valid dependencies
+* allowed tools
+* basic semantics of `success_criteria`
 
-La validación evita que el runner trabaje con planes estructuralmente inválidos o incoherentes.
+Validation prevents the runner from working with structurally invalid or inconsistent plans.
 
 ## plan_postprocessor
 
-Es una de las piezas clave del framework.
+This is one of the key pieces of the framework.
 
-Responsabilidades:
+Responsibilities:
 
-* completar parámetros faltantes
-* inyectar `bbox` o `zoom` cuando procede
-* inyectar `trace_context` cuando procede
-* inferir capas GIS automáticamente
-* corregir o normalizar argumentos
-* aplicar reglas heurísticas
-* eliminar redundancia
-* adaptar el plan según el perfil del agente
+* fill in missing parameters
+* inject `bbox` or `zoom` where appropriate
+* inject `trace_context` where appropriate
+* infer GIS layers automatically
+* correct or normalize arguments
+* apply heuristic rules
+* remove redundancy
+* adapt the plan to the agent's profile
 
-En el estado actual, esta capa es crítica para que la intención real del usuario llegue a la tool adecuada con argumentos consistentes.
+In its current state, this layer is critical for the user's actual intent to reach the right tool with consistent arguments.
 
 ## synthesizer
 
-Genera la respuesta final en lenguaje natural.
+Generates the final answer in natural language.
 
-Consume:
+It consumes:
 
-* facts derivados de tools
-* facts estructurados
-* outputs ejecutados
+* facts derived from tools
+* structured facts
+* executed outputs
 * verification summary
-* goal original
+* original goal
 
-Produce:
+It produces:
 
 ```text
 final_text
 ```
 
-La síntesis debe respetar lo realmente verificado. No debe inventar relaciones espaciales no demostradas ni presentar como éxito una hipótesis refutada.
+The synthesis must respect what was actually verified. It must not invent spatial relationships that were not demonstrated, nor present a refuted hypothesis as a success.
 
 ---
 
 # agents_tools
 
-Gestiona la capa de tools del framework.
+Manages the framework's tool layer.
 
 ```text
 agents_tools
@@ -406,27 +406,27 @@ agents_tools
 
 ## registry
 
-Registro de tools disponibles.
+Registry of available tools.
 
-Permite desacoplar el núcleo del framework de implementaciones concretas de tools y mantener un catálogo coherente de capacidades invocables.
+It decouples the core of the framework from concrete tool implementations and keeps a coherent catalog of invocable capabilities.
 
 ## executor
 
-Invoca tools concretas y devuelve resultados homogéneos al runner.
+Invokes concrete tools and returns homogeneous results to the runner.
 
-Su responsabilidad no es razonar, sino normalizar la interacción entre el motor agente y las tools registradas.
+Its responsibility is not to reason, but to normalize the interaction between the agent engine and the registered tools.
 
 ## introspection
 
-Expone catálogo de tools para planner y validación.
+Exposes the tool catalog for the planner and for validation.
 
-Esta capa desacopla el motor agente del dominio GIS concreto y facilita que el framework evolucione hacia dominios mixtos.
+This layer decouples the agent engine from the concrete GIS domain and makes it easier for the framework to evolve towards mixed domains.
 
 ---
 
 # agents_gis
 
-Contiene lógica específica GIS.
+Contains GIS-specific logic.
 
 ```text
 agents_gis
@@ -444,24 +444,24 @@ agents_gis
 
 ## inference
 
-Responsable de inferir capas GIS automáticamente.
+Responsible for inferring GIS layers automatically.
 
-Ejemplos típicos:
+Typical examples:
 
-* inferir capa de puntos
-* inferir capa de líneas
-* inferir capa de polígonos
-* detectar pares razonables para intersección
+* infer the point layer
+* infer the line layer
+* infer the polygon layer
+* detect reasonable pairs for intersection
 
 ## service
 
-Contiene utilidades de acceso a datos GIS y abstracciones comunes para consulta y serialización de resultados espaciales.
+Contains utilities for accessing GIS data and common abstractions for querying and serializing spatial results.
 
 ## GIS tools
 
-Aquí vive la lógica espacial real.
+This is where the actual spatial logic lives.
 
-Ejemplos actuales:
+Current examples:
 
 * `spatial.query_layer`
 * `spatial.nearby`
@@ -469,15 +469,15 @@ Ejemplos actuales:
 * `spatial.context_pack`
 * `spatial.network_trace`
 
-Estas tools son la capa de ejecución efectiva sobre PostGIS y sobre el catálogo de capas.
+These tools are the effective execution layer on top of PostGIS and the layer catalog.
 
 ---
 
 # GIS Layer Catalog
 
-GeoAgents utiliza un catálogo de capas para no depender de nombres inventados por el LLM.
+GeoAgents uses a layer catalog so that it does not depend on names made up by the LLM.
 
-Ejemplo conceptual:
+Conceptual example:
 
 ```json
 [
@@ -499,21 +499,21 @@ Ejemplo conceptual:
 ]
 ```
 
-Este catálogo permite:
+This catalog enables:
 
-* inferencia automática
-* validación de capas
-* selección más robusta de tools
-* reducción de errores del planner
-* desacoplamiento entre lenguaje natural y estructura física de la base de datos
+* automatic inference
+* layer validation
+* more robust tool selection
+* fewer planner errors
+* decoupling between natural language and the physical structure of the database
 
 ---
 
-# Lifecycle de un Run
+# Lifecycle of a Run
 
-Cada ejecución se guarda como un `Run`.
+Each execution is stored as a `Run`.
 
-Conceptualmente contiene:
+Conceptually it contains:
 
 ```text
 input_json
@@ -528,44 +528,44 @@ episode
 timestamps
 ```
 
-Y además genera múltiples `RunStep`.
+It also generates multiple `RunStep` records.
 
-La arquitectura actual hace una distinción importante entre tres niveles:
+The current architecture makes an important distinction between three levels:
 
-* ejecución transaccional del run
-* trace persistido del run
-* memoria estructurada derivada del run
+* transactional execution of the run
+* persisted trace of the run
+* structured memory derived from the run
 
 ---
 
-# Modelo lógico de ejecución
+# Logical execution model
 
 ## 1. Create run
 
-El cliente crea un `Run` con:
+The client creates a `Run` with:
 
 * `agent`
 * `input_json`
 
-El run nace en estado `queued`.
+The run starts in the `queued` state.
 
 ## 2. Plan
 
-El planner genera un plan inicial.
+The planner generates an initial plan.
 
 ## 3. Normalize
 
-El plan se valida y se normaliza.
+The plan is validated and normalized.
 
 ## 4. Execute
 
-El runner ejecuta los steps tool.
+The runner executes the tool steps.
 
 ## 5. Verify
 
-Cada step puede ser evaluado con `success_criteria`.
+Each step can be evaluated with `success_criteria`.
 
-Estados de verificación posibles:
+Possible verification statuses:
 
 * `verified`
 * `refuted`
@@ -574,9 +574,9 @@ Estados de verificación posibles:
 
 ## 6. Replan
 
-Si un paso lo permite y la evidencia lo justifica, puede haber replanificación.
+If a step allows it and the evidence justifies it, there can be a replan.
 
-En el estado actual se soporta replanificación básica, con persistencia de:
+In the current state, basic replanning is supported, with persistence of:
 
 * `replan_count`
 * `plan_history`
@@ -585,56 +585,56 @@ En el estado actual se soporta replanificación básica, con persistencia de:
 
 ## 7. Synthesize
 
-El sintetizador genera `final_text`.
+The synthesizer generates `final_text`.
 
 ## 8. Persist trace
 
-El resultado queda accesible tanto en `Run` como en `RunStep`.
+The result is accessible both in `Run` and in `RunStep`.
 
 ## 9. Persist intelligence
 
-Se consolidan:
+The following are consolidated:
 
 * `run_memory`
 * `episode`
 
-Este paso convierte la ejecución en una unidad recuperable de experiencia del agente.
+This step turns the execution into a retrievable unit of agent experience.
 
 ---
 
-# Referencias entre pasos
+# References between steps
 
-GeoAgents soporta referencias explícitas entre outputs previos y args posteriores.
+GeoAgents supports explicit references between earlier outputs and later args.
 
-Formato:
+Format:
 
 ```text
-$step:<step_id>.<campo>
+$step:<step_id>.<field>
 ```
 
-Ejemplo:
+Example:
 
 ```text
 $step:s1.data.features.0.centroid
 ```
 
-Esto convierte el plan en un pipeline encadenado y no en una secuencia aislada de tools.
+This turns the plan into a chained pipeline rather than an isolated sequence of tools.
 
 ---
 
-# Verificación de hipótesis
+# Hypothesis verification
 
-Uno de los avances clave del framework es que el plan y el runner soportan hipótesis verificables.
+One of the key advances of the framework is that the plan and the runner support verifiable hypotheses.
 
-Ejemplo:
+Example:
 
 ```json
 {
   "id": "s1",
   "type": "tool",
   "name": "spatial.network_trace",
-  "hypothesis": "Existe una ruta válida",
-  "verification_target": "Comprobar si path_found es verdadero",
+  "hypothesis": "A valid route exists",
+  "verification_target": "Check whether path_found is true",
   "success_criteria": {
     "path": "data.path_found",
     "equals": true
@@ -642,186 +642,186 @@ Ejemplo:
 }
 ```
 
-Esto permite que la arquitectura no solo ejecute, sino que también evalúe el resultado frente a una afirmación explícita.
+This means the architecture not only executes, but also evaluates the result against an explicit claim.
 
-La consecuencia importante es que hay dos nociones diferentes de “éxito”:
+The important consequence is that there are two different notions of "success":
 
-* éxito técnico de ejecución del run
-* éxito analítico de la hipótesis
+* technical success of the run's execution
+* analytical success of the hypothesis
 
-Eso explica casos como:
+That explains cases such as:
 
 * `status = succeeded`
 * `verification_status = refuted`
 
 ---
 
-# Replanificación básica
+# Basic replanning
 
-GeoAgents ya soporta replanificación básica cuando una hipótesis queda:
+GeoAgents already supports basic replanning when a hypothesis ends up:
 
 * `refuted`
 * `inconclusive`
 
-o cuando una tool falla y el step permite replan.
+or when a tool fails and the step allows a replan.
 
-La replanificación actual:
+The current replanning:
 
-* incrementa `replan_count`
-* genera nuevo `execution_context`
-* persiste `llm.replan.request`
-* persiste `llm.replan`
-* añade entrada en `plan_history`
+* increments `replan_count`
+* generates a new `execution_context`
+* persists `llm.replan.request`
+* persists `llm.replan`
+* adds an entry to `plan_history`
 
-Hoy la replanificación es todavía conservadora. El framework ya registra el evento y el contexto, aunque la estrategia alternativa aún puede ser parecida a la original.
+Today replanning is still conservative. The framework already records the event and the context, although the alternative strategy can still be similar to the original one.
 
-Arquitectónicamente esto ya es suficiente para afirmar que GeoAgents no es un mero executor lineal, sino un sistema con realimentación básica basada en evidencia.
+Architecturally, this is already enough to say that GeoAgents is not a mere linear executor, but a system with basic evidence-based feedback.
 
 ---
 
-# Memoria persistente
+# Persistent memory
 
-La fase actual ya incorpora memoria persistente en dos niveles.
+The current phase already includes persistent memory at two levels.
 
 ## Run memory
 
-Es la memoria operacional del run.
+This is the operational memory of the run.
 
-Resume:
+It summarizes:
 
-* objetivo normalizado
-* firma semántica del objetivo
-* dominio
-* tipos de análisis
-* capas implicadas
-* tools utilizadas
-* secuencia de tools
-* plan final
+* normalized goal
+* semantic signature of the goal
+* domain
+* analysis types
+* layers involved
+* tools used
+* tool sequence
+* final plan
 * plan history
-* resultados estructurados
-* estado de verificación
+* structured results
+* verification status
 * outcome
-* errores
+* errors
 * failure modes
 * replans
 
-Su función principal es hacer recuperable y filtrable la experiencia operacional del sistema.
+Its main function is to make the system's operational experience retrievable and filterable.
 
 ## Episode
 
-Es la memoria episódica derivada.
+This is the derived episodic memory.
 
-Resume:
+It summarizes:
 
-* patrón de resolución seguido
-* secuencia de tools
-* resultado del episodio
-* éxito o fracaso semántico
-* modos de fallo
-* evidencia agregada
-* estrategia recomendada
+* resolution pattern followed
+* tool sequence
+* episode result
+* semantic success or failure
+* failure modes
+* aggregated evidence
+* recommended strategy
 
-Su función es elevar una ejecución concreta a conocimiento reutilizable por otras capas del sistema.
+Its function is to raise a concrete execution to knowledge that other layers of the system can reuse.
 
 ---
 
 # Persistent intelligence
 
-Esta es la capa conceptual que convierte GeoAgents en algo más que un framework de ejecución.
+This is the conceptual layer that makes GeoAgents more than an execution framework.
 
-A partir de los runs ejecutados, el sistema ya puede:
+From the runs already executed, the system can:
 
-* clasificar ejecuciones por dominio
-* recuperar runs por estado de verificación
-* detectar secuencias efectivas de tools
-* identificar patrones de fallo
-* distinguir éxito técnico de hipótesis confirmada
-* sugerir estrategias futuras de arranque
+* classify executions by domain
+* retrieve runs by verification status
+* detect effective tool sequences
+* identify failure patterns
+* distinguish technical success from a confirmed hypothesis
+* suggest future starting strategies
 
-Ejemplos de información persistida:
+Examples of persisted information:
 
 * `verification_status = verified`
 * `verification_status = refuted`
 * `failure_modes = ["verification_refuted"]`
 * `recommended_strategy = "Secuencia efectiva detectada..."`
 
-Esto permite hablar ya de **inteligencia persistente básica**.
+This is what can already be called **basic persistent intelligence**.
 
 ---
 
-# Observabilidad y trace
+# Observability and trace
 
-El framework ya no es una caja negra.
+The framework is no longer a black box.
 
-Puede exponer por API:
+It can expose through the API:
 
-* run serializado
-* plan final
+* serialized run
+* final plan
 * plan history
 * executed outputs
 * verification summary
 * persisted steps
-* trace agregado
+* aggregated trace
 * run memory
 * episode
-* estadísticas de ejecución
+* execution statistics
 
-Esto es crítico para:
+This is critical for:
 
-* depuración
+* debugging
 * demos
 * QA
-* evaluación comparativa
-* evolución del framework
-* explicación de decisiones del agente
+* comparative evaluation
+* evolution of the framework
+* explaining the agent's decisions
 
 ---
 
-# Contrato semántico de salida
+# Semantic output contract
 
-Una ejecución completa produce tres capas de salida:
+A complete execution produces three layers of output:
 
-## 1. Salida narrativa
+## 1. Narrative output
 
 * `final_text`
 
-## 2. Salida técnica
+## 2. Technical output
 
 * `output_json`
 * `executed_outputs`
 * `verification_summary`
 * `plan_history`
 
-## 3. Salida de memoria
+## 3. Memory output
 
 * `run_memory`
 * `episode`
 
-Esta separación es importante porque evita mezclar:
+This separation matters because it avoids mixing:
 
-* lo que el usuario debe leer
-* lo que un desarrollador debe auditar
-* lo que el sistema debe recordar
+* what the user should read
+* what a developer should audit
+* what the system should remember
 
 ---
 
-# Qué está cerrado actualmente
+# What is currently closed
 
-Con el estado actual del proyecto, ya puede considerarse consolidado lo siguiente:
+In the project's current state, the following can be considered consolidated:
 
-* razonamiento multi-tool secuencial
-* referencias entre pasos
-* verificación por step
-* replanificación básica
+* sequential multi-tool reasoning
+* references between steps
+* per-step verification
+* basic replanning
 * trace API
-* persistencia de `run_memory`
-* persistencia de `episode`
-* clasificación por `verification_status`
-* filtros API sobre memoria persistida
-* tests unitarios y tests de comportamiento clave
+* persistence of `run_memory`
+* persistence of `episode`
+* classification by `verification_status`
+* API filters over persisted memory
+* unit tests and tests of key behavior
 
-Formalmente, ya puede describirse GeoAgents como:
+Formally, GeoAgents can now be described as:
 
-> un framework de agentes secuenciales con planificación, ejecución multi-tool, verificación de hipótesis, replanificación básica y trazabilidad completa, enriquecido con memoria operacional persistente y memoria episódica derivada
+> a framework of sequential agents with planning, multi-tool execution, hypothesis verification, basic replanning and full traceability, enriched with persistent operational memory and derived episodic memory
 
 

@@ -1,98 +1,99 @@
-# inspect_remote_gis — Guía de uso
+# inspect_remote_gis — Usage guide
 
-Management command para inspeccionar una PostGIS remota y generar el catálogo de capas `AGENTS_GIS_LAYERS`.
+Management command to inspect a remote PostGIS database and generate the `AGENTS_GIS_LAYERS` layer catalog.
 
 ---
 
-## 1. Configurar la BD remota en `.env` o `.env.local`
+## 1. Configure the remote DB in `.env` or `.env.local`
 
 ```env
-GIS_REMOTE_DB_HOST=mi-servidor.example.com
+GIS_REMOTE_DB_HOST=my-server.example.com
 GIS_REMOTE_DB_PORT=5432
-GIS_REMOTE_DB_NAME=mi_bd_gis
-GIS_REMOTE_DB_USER=usuario
-# GIS_REMOTE_DB_PASSWORD=        # omitir si no hay contraseña
-# GIS_REMOTE_DB_SSLMODE=         # omitir para no usar SSL
+GIS_REMOTE_DB_NAME=my_gis_db
+GIS_REMOTE_DB_USER=user
+# GIS_REMOTE_DB_PASSWORD=        # omit if there is no password
+# GIS_REMOTE_DB_SSLMODE=         # omit to not use SSL
 
-AGENTS_GIS_DB_ALIAS=gis_remote  # activa el uso de la BD remota en las tools
-AGENTS_GIS_SCHEMA=atom           # esquema PostgreSQL donde están las capas
+AGENTS_GIS_DB_ALIAS=gis_remote  # enables use of the remote DB in the tools
+AGENTS_GIS_SCHEMA=atom           # PostgreSQL schema where the layers live
 ```
 
 ---
 
-## 2. Inspeccionar (solo mostrar, sin guardar)
+## 2. Inspect (display only, without saving)
 
 ```bash
 python manage.py inspect_remote_gis
 ```
 
-Usa el alias `gis_remote` por defecto y el esquema `public`.
+Uses the `gis_remote` alias and the `public` schema by default.
 
 ---
 
-## 3. Inspeccionar y guardar el catálogo
+## 3. Inspect and save the catalog
 
 ```bash
 python manage.py inspect_remote_gis --save
 ```
 
-Genera `gis_layers_catalog.json` en `BASE_DIR`. Al reiniciar el servidor,
-`settings.py` lo carga automáticamente como `AGENTS_GIS_LAYERS`.
+Generates `gis_layers_catalog.json` in `BASE_DIR`. When the server is restarted,
+`settings.py` loads it automatically as `AGENTS_GIS_LAYERS`.
 
 ---
 
-## 4. Especificar alias de BD y esquema
+## 4. Specify the DB alias and schema
 
 ```bash
-python manage.py inspect_remote_gis --db-alias gis_remote --schema mi_esquema --save
+python manage.py inspect_remote_gis --db-alias gis_remote --schema my_schema --save
 ```
 
 ---
 
-## 5. Filtrar tablas
+## 5. Filter tables
 
 ```bash
-# Incluir solo ciertas tablas
+# Include only certain tables
 python manage.py inspect_remote_gis --include cables nodos zonas --save
 
-# Excluir tablas del catálogo
+# Exclude tables from the catalog
 python manage.py inspect_remote_gis --exclude spatial_ref_sys geography_columns --save
 ```
 
 ---
 
-## 6. Flujo completo
+## 6. Full workflow
 
 ```bash
-# 1. Configurar credenciales en .env.local
-# 2. Inspeccionar y guardar
+# 1. Configure credentials in .env.local
+# 2. Inspect and save
 python manage.py inspect_remote_gis --db-alias gis_remote --schema public --save
 
-# 3. Reiniciar el servidor
+# 3. Restart the server
 python manage.py runserver
 
-# 4. Verificar capas disponibles vía API
+# 4. Verify available layers via the API
 curl http://127.0.0.1:8000/api/tools/ -H "Authorization: Token $TOKEN"
 ```
 
 ---
 
-## Variables de entorno de referencia
+## Environment variable reference
 
-| Variable | Descripción | Default |
+| Variable | Description | Default |
 |---|---|---|
-| `GIS_REMOTE_DB_HOST` | Host de la PostGIS remota | *(vacío, desactivado)* |
-| `GIS_REMOTE_DB_PORT` | Puerto | `5432` |
-| `GIS_REMOTE_DB_NAME` | Nombre de la base de datos | *(vacío)* |
-| `GIS_REMOTE_DB_USER` | Usuario | *(vacío)* |
-| `GIS_REMOTE_DB_PASSWORD` | Contraseña (opcional si no hay auth) | *(vacío)* |
-| `GIS_REMOTE_DB_SSLMODE` | Modo SSL (`off`, `prefer`, `require`) | `off` |
+| `GIS_REMOTE_DB_HOST` | Host of the remote PostGIS | *(empty, disabled)* |
+| `GIS_REMOTE_DB_PORT` | Port | `5432` |
+| `GIS_REMOTE_DB_NAME` | Database name | *(empty)* |
+| `GIS_REMOTE_DB_USER` | User | *(empty)* |
+| `GIS_REMOTE_DB_PASSWORD` | Password (optional if there is no auth) | *(empty)* |
+| `GIS_REMOTE_DB_SSLMODE` | libpq SSL mode (`disable`, `prefer`, `require`...) | *(empty: libpq default)* |
 
-> **Nota SRID:** el comando detecta automáticamente el SRID de cada capa desde `geometry_columns` y lo guarda en el campo `srid` del catálogo. Las herramientas GIS usan ese valor para transformar las coordenadas 4326 al SRID de la capa y viceversa.
-| `AGENTS_GIS_DB_ALIAS` | Alias Django que usan las tools GIS | `default` |
-| `AGENTS_GIS_SCHEMA` | Esquema PostgreSQL de las capas GIS | `public` |
-| `DB_HOST` | Host de la BD Django principal | `127.0.0.1` |
-| `DB_PORT` | Puerto de la BD Django principal | `5433` |
-| `DB_NAME` | Nombre BD Django principal | `geoagents` |
-| `DB_USER` | Usuario BD Django principal | `geoagents` |
-| `DB_PASSWORD` | Contraseña BD Django principal | `geoagents` |
+| `AGENTS_GIS_DB_ALIAS` | Django alias used by the GIS tools | `default` |
+| `AGENTS_GIS_SCHEMA` | PostgreSQL schema of the GIS layers | `public` |
+| `DB_HOST` | Host of the main Django DB | `127.0.0.1` |
+| `DB_PORT` | Port of the main Django DB | `5433` |
+| `DB_NAME` | Name of the main Django DB | `geoagents` |
+| `DB_USER` | User of the main Django DB | `geoagents` |
+| `DB_PASSWORD` | Password of the main Django DB | `geoagents` |
+
+> **SRID note:** the command automatically detects the SRID of each layer from `geometry_columns` and stores it in the catalog's `srid` field. The GIS tools use that value to transform 4326 coordinates to the layer's SRID and back.
