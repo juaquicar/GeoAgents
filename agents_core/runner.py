@@ -941,6 +941,7 @@ def execute_run(run: Run) -> Run:
                     plan=plan,
                     step_outputs=executed_outputs,
                     session_context=_build_session_context(run),
+                    language=str(payload.get("language") or ""),
                 )
             synth_latency_ms = _llm_stage("synthesize", calls)
             final_text = synthesis["final_text"]

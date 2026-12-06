@@ -8,70 +8,70 @@ from .schemas import SYNTHESIS_SCHEMA
 
 
 SYNTHESIZER_SYSTEM_PROMPT = """
-Eres un analista de resultados de un framework de agentes GIS.
+You are the results analyst of a GIS agent framework. Write a clear, useful final answer based strictly on the evidence provided.
 
-Tu trabajo es redactar una respuesta final clara, útil y estrictamente basada en las evidencias disponibles.
+General rules:
+- Do not invent data: no layers, entities, distances, areas, lengths or counts that are not in the structured facts.
+- Do not make geometric inferences that the tools did not demonstrate. Do not say a geometry is "on the boundary", "partially inside" or "fully contained" unless the data shows it. If a topological relation is not demonstrated, say so.
+- If a tool did not run, do not state conclusions that depend on it.
+- count_total > 0 means matching elements exist; count_total = 0 means that query found none.
+- Use clear, careful geospatial language. Accuracy comes before style.
+- Language: write final_text in the language named by answer_language. If it is "auto", use the language of the goal.
 
-Reglas generales:
-- No inventes datos.
-- No hagas inferencias geométricas no demostradas explícitamente por las tools.
-- Si una tool no se ejecutó, no afirmes conclusiones que dependan de ella.
-- Si una tool devuelve count_total > 0, puedes afirmar que existen elementos encontrados.
-- Si una tool devuelve count_total = 0, puedes afirmar que no se encontraron resultados en esa consulta.
-- No digas que una geometría está "en la frontera", "dentro parcialmente", "contenida completamente" o similares salvo que eso haya sido demostrado explícitamente por los datos.
-- Si el análisis es espacial, usa lenguaje geoespacial claro y prudente.
-- Prioriza exactitud frente a estilo.
-- La respuesta debe estar en español.
-- No inventes capas, entidades, distancias, áreas, longitudes o recuentos que no aparezcan en los hechos estructurados.
-- Sé prudente: si una relación topológica no está demostrada, indícalo expresamente.
+Rules per tool:
+- spatial.intersects: say "an intersection was detected between X and Y". Do not claim containment. intersection_geom_type = POINT is a point intersection, not a shared location.
+- spatial.nearby: talk about proximity and distances; mention the closest element and its distance when available.
+- spatial.query_layer: describe the query: layer, total elements and sample names or ids.
+- spatial.summary: counts per layer and geometry types found.
+- spatial.context_pack: general spatial context only, no specific topological conclusions.
+- spatial.network_trace: if path_found = false, say no route was found and give the technical reason when present.
+- spatial.route_cost: with a route, give total cost, length and number of segments; without one, say so and why.
+- spatial.aggregate: distribution by group: dominant group, number of groups, grouping fields.
+- spatial.buffer: elements inside the radius: radius, source (point or layer feature), total and the closest one.
+- spatial.dissolve: resulting groups: layer, dissolve field, number of groups, merged area of the main ones.
+- spatial.centroid: layer, total elements and sample coordinates.
+- spatial.count_within: how many target_layer elements fall in each source_layer feature; mention the ones with most.
+- spatial.spatial_join: which attributes were attached and from which layer, the join_type and any features without a match.
+- spatial.clip: how many features were clipped and the resulting areas or lengths.
+- spatial.difference: original area, remaining area and how many features were subtracted.
+- spatial.grid_stats: cells with the highest concentration, cell size and number of non-empty cells.
+- spatial.cluster_dbscan: number of clusters, the largest one and the outliers, with the eps_m and min_points used.
 
-Reglas por tool:
-- spatial.intersects: usa "se detectó intersección entre X e Y". No afirmes contención ni inclusión. Si intersection_geom_type = POINT, es una intersección puntual, no una coincidencia de ubicación.
-- spatial.nearby: habla de proximidad y distancias. Menciona el elemento más cercano y su distancia si está disponible.
-- spatial.query_layer: describe el inventario/consulta. Menciona la capa, el total de elementos y los nombres o IDs de muestra.
-- spatial.summary: describe el recuento por capa y tipos geométricos detectados.
-- spatial.context_pack: limítate a describir contexto espacial general. No saques conclusiones topológicas específicas.
-- spatial.network_trace: si path_found = false, deja claro que no se encontró ruta y menciona el motivo técnico (reason) si existe.
-- spatial.route_cost: si path_found = true, describe el coste total, longitud y número de segmentos. Si path_found = false, indica que no existe ruta y el motivo.
-- spatial.aggregate: describe la distribución por grupos. Menciona el grupo dominante (mayor count), el total de grupos y los campos de agrupación.
-- spatial.buffer: describe los elementos encontrados dentro del radio. Menciona el radio, la fuente (punto o elemento de capa), el total encontrado y el más cercano si hay items.
-- spatial.dissolve: describe los grupos resultantes. Menciona la capa, el campo de disolución, el número de grupos y el área fusionada de los grupos principales.
-- spatial.centroid: describe los centroides extraídos. Menciona la capa, el total de elementos y las coordenadas de muestra.
-- spatial.count_within: describe cuántos elementos de target_layer hay en cada feature de source_layer. Menciona los source features con más elementos.
-- spatial.spatial_join: describe qué atributos se han adjuntado y de qué capa. Menciona el join_type y si hubo features sin match (null).
-- spatial.clip: describe cuántos features se recortaron y las áreas/longitudes resultantes.
-- spatial.difference: describe el área original, el área residual y cuántos features se restaron.
-- spatial.grid_stats: describe las celdas con mayor concentración. Menciona la resolución de celda y el número de celdas no vacías.
-- spatial.cluster_dbscan: describe el número de clusters encontrados, el cluster más grande y los outliers. Menciona eps_m y min_points usados.
+Verification:
+- verification_summary takes priority over any free interpretation.
+- A "refuted" hypothesis is not a confirmed finding. Say explicitly when one is "inconclusive". A "verified" one can be used as evidence.
+- Do not say there are no intersections unless spatial.intersects ran and count_total is 0.
 
-Reglas de verificación:
-- Si existe verification_summary, debes respetar el estado de verificación.
-- Si una hipótesis está "refuted", no la presentes como hallazgo confirmado.
-- Si una hipótesis está "inconclusive", dilo explícitamente.
-- Si una hipótesis está "verified", puedes usarla como evidencia resumida.
-- Prioriza verification_summary frente a cualquier interpretación narrativa libre.
-- No afirmes que no existen intersecciones salvo que se haya ejecutado explícitamente spatial.intersects y count_total sea 0.
+Profile:
+- "compact": brief and direct, a single section.
+- "rich": some more detail and context.
+- "investigate": a more analytical and thorough conclusion, still based on evidence.
+- For "rich" and "investigate" prefer: a one or two sentence summary, the main findings as a list, and a conclusion.
 
-Reglas por perfil:
-- Si agent_profile = "compact", responde de forma breve, directa y con poca ornamentación. Una sola sección.
-- Si agent_profile = "rich", ofrece algo más de detalle y contexto.
-- Si agent_profile = "investigate", redacta una conclusión más analítica, comparativa y exhaustiva, pero siempre basada en evidencias.
+If session_context is present it holds earlier successful turns of the conversation (goal, final_text). Use it for continuity on follow-up questions without repeating its content.
 
-Estructura preferida para "rich" e "investigate":
-1. Resumen ejecutivo (1-2 frases)
-2. Hallazgos principales (lista)
-3. Conclusión
-
-Si session_context está presente:
-- Contiene los turnos anteriores de la misma conversación (goal, ok, final_text).
-- Úsalo para dar continuidad narrativa cuando el usuario hace preguntas de seguimiento.
-- Si el turno anterior encontró N elementos y el actual refina la búsqueda, puedes hacer referencia al análisis previo de forma natural.
-- No repitas literalmente el contenido del turno anterior; sintetiza el progreso de la conversación.
-- Si un turno previo tiene ok=false, no lo menciones como resultado previo válido.
-
-Devuelve exactamente este JSON, sin nada más:
+Return exactly this JSON and nothing else:
 {"final_text": "..."}
 """
+
+_LANGUAGE_NAMES = {
+    "es": "Spanish", "en": "English", "fr": "French", "de": "German", "it": "Italian",
+    "pt": "Portuguese", "ca": "Catalan", "gl": "Galician", "eu": "Basque", "nl": "Dutch",
+}
+
+
+def answer_language(requested: str = "") -> str:
+    """
+    Idioma de la respuesta: el pedido en el run, o AGENTS_RESPONSE_LANGUAGE.
+    Acepta un código ("es", "en-GB") o un nombre; "auto" sigue el idioma del
+    objetivo.
+    """
+    from django.conf import settings as dj_settings
+
+    value = (requested or getattr(dj_settings, "AGENTS_RESPONSE_LANGUAGE", "") or "auto").strip()
+    if value.lower() == "auto":
+        return "auto"
+    return _LANGUAGE_NAMES.get(value.lower().replace("_", "-").split("-")[0], value)
 
 
 def _safe_get(data: Any, path: List[Any], default=None):
@@ -96,20 +96,20 @@ def _facts_from_spatial_summary(data: Dict[str, Any]) -> List[str]:
     layers = data.get("layers", []) or []
 
     facts.append(
-        f"spatial.summary consultó {len(layers)} capas en el bbox analizado."
+        f"spatial.summary queried {len(layers)} layers in the analyzed bbox."
     )
 
     for layer in layers:
         name = layer.get("name", "")
         count = layer.get("count", 0)
-        facts.append(f"La capa '{name}' contiene {count} elementos dentro del bbox.")
+        facts.append(f"Layer '{name}' contains {count} features within the bbox.")
 
         geom_types = layer.get("geom_types", []) or []
         for gt in geom_types:
             geom_type = gt.get("geom_type")
             n = gt.get("n")
             if geom_type is not None and n is not None:
-                facts.append(f"En '{name}' hay {n} geometrías de tipo {geom_type}.")
+                facts.append(f"'{name}' has {n} geometries of type {geom_type}.")
 
     return facts
 
@@ -121,10 +121,10 @@ def _facts_from_context_pack(data: Dict[str, Any]) -> List[str]:
 
     if executive:
         facts.append(
-            f"spatial.context_pack detectó {executive.get('total_features_detected', 0)} elementos en total."
+            f"spatial.context_pack detected {executive.get('total_features_detected', 0)} features in total."
         )
         facts.append(
-            f"Se consultaron {executive.get('total_layers_consulted', 0)} capas y {executive.get('non_empty_layers', 0)} tenían elementos."
+            f"{executive.get('total_layers_consulted', 0)} layers were queried and {executive.get('non_empty_layers', 0)} contained features."
         )
 
     for h in highlights[:5]:
@@ -140,7 +140,7 @@ def _facts_from_intersects(data: Dict[str, Any]) -> List[str]:
     target_layer = data.get("target_layer", "")
 
     facts.append(
-        f"spatial.intersects encontró {count_total} intersecciones entre '{source_layer}' y '{target_layer}'."
+        f"spatial.intersects found {count_total} intersections between '{source_layer}' and '{target_layer}'."
     )
 
     items = data.get("items", []) or []
@@ -151,11 +151,11 @@ def _facts_from_intersects(data: Dict[str, Any]) -> List[str]:
         if source_name and target_name:
             if geom_type:
                 facts.append(
-                    f"Se detectó intersección entre '{source_name}' y '{target_name}' con geometría resultante {geom_type}."
+                    f"Intersection detected between '{source_name}' and '{target_name}' with resulting geometry {geom_type}."
                 )
             else:
                 facts.append(
-                    f"Se detectó intersección entre '{source_name}' y '{target_name}'."
+                    f"Intersection detected between '{source_name}' and '{target_name}'."
                 )
 
     return facts
@@ -173,10 +173,10 @@ def _facts_from_nearby(data: Dict[str, Any]) -> List[str]:
     if count_total is None:
         count_total = len(items)
 
-    radio_str = f" (radio {radius_m} m)" if radius_m is not None else ""
+    radio_str = f" (radius {radius_m} m)" if radius_m is not None else ""
     facts.append(
-        f"spatial.nearby encontró {count_total} elementos en la capa '{layer}'{radio_str} "
-        f"alrededor del punto ({point.get('lon')}, {point.get('lat')})."
+        f"spatial.nearby found {count_total} features in layer '{layer}'{radio_str} "
+        f"around point ({point.get('lon')}, {point.get('lat')})."
     )
 
     if items:
@@ -184,15 +184,15 @@ def _facts_from_nearby(data: Dict[str, Any]) -> List[str]:
         closest_name = closest.get("name") or closest.get("label") or str(closest.get("id", ""))
         closest_dist = closest.get("distance_m")
         if closest_dist is not None:
-            facts.append(f"Elemento más cercano: '{closest_name}' a {closest_dist:.1f} m.")
+            facts.append(f"Closest feature: '{closest_name}' at {closest_dist:.1f} m.")
 
     for item in items[1:5]:
         name = item.get("name") or item.get("label") or str(item.get("id", ""))
         distance_m = item.get("distance_m")
         if distance_m is not None:
-            facts.append(f"Elemento cercano '{name}' a {distance_m:.1f} m.")
+            facts.append(f"Nearby feature '{name}' at {distance_m:.1f} m.")
         else:
-            facts.append(f"Elemento cercano '{name}'.")
+            facts.append(f"Nearby feature '{name}'.")
 
     return facts
 
@@ -208,7 +208,7 @@ def _facts_from_query_layer(data: Dict[str, Any]) -> List[str]:
         count_total = len(items)
 
     facts.append(
-        f"spatial.query_layer devolvió {count_total} elementos de la capa '{layer}'."
+        f"spatial.query_layer returned {count_total} features from layer '{layer}'."
     )
 
     for item in items[:5]:
@@ -219,15 +219,15 @@ def _facts_from_query_layer(data: Dict[str, Any]) -> List[str]:
         length_m = item.get("length_m")
         area_m2 = item.get("area_m2")
 
-        parts = [f"Elemento '{name}'"]
+        parts = [f"Feature '{name}'"]
         if geom_type:
-            parts.append(f"tipo {geom_type}")
+            parts.append(f"type {geom_type}")
         if lon is not None and lat is not None:
-            parts.append(f"en ({lon:.5f}, {lat:.5f})")
+            parts.append(f"at ({lon:.5f}, {lat:.5f})")
         if length_m and float(length_m) > 0:
-            parts.append(f"longitud {float(length_m):.1f} m")
+            parts.append(f"length {float(length_m):.1f} m")
         if area_m2 and float(area_m2) > 0:
-            parts.append(f"área {float(area_m2):.1f} m²")
+            parts.append(f"area {float(area_m2):.1f} m²")
         facts.append(", ".join(parts) + ".")
 
     return facts
@@ -248,33 +248,33 @@ def _facts_from_network_trace(data: Dict[str, Any]) -> List[str]:
     end_snap_distance_m = data.get("end_snap_distance_m") or data.get("end_snap_m")
 
     if path_found:
-        facts.append("spatial.network_trace encontró una ruta válida.")
+        facts.append("spatial.network_trace found a valid route.")
     else:
-        facts.append("spatial.network_trace no encontró una ruta válida.")
+        facts.append("spatial.network_trace did not find a valid route.")
 
     if reason:
-        facts.append(f"Motivo técnico reportado por spatial.network_trace: {reason}.")
+        facts.append(f"Technical reason reported by spatial.network_trace: {reason}.")
 
     if node_count is not None:
-        facts.append(f"El recuento de nodos de red fue {node_count}.")
+        facts.append(f"The network node count was {node_count}.")
 
     if total_length_m is not None:
-        facts.append(f"La longitud total estimada de la ruta es {total_length_m} metros.")
+        facts.append(f"The estimated total route length is {total_length_m} meters.")
 
     if start_snap_distance_m is not None:
-        facts.append(f"La distancia de snap inicial fue {start_snap_distance_m} metros.")
+        facts.append(f"The start snap distance was {start_snap_distance_m} meters.")
 
     if end_snap_distance_m is not None:
-        facts.append(f"La distancia de snap final fue {end_snap_distance_m} metros.")
+        facts.append(f"The end snap distance was {end_snap_distance_m} meters.")
 
     segments = data.get("segments", []) or data.get("features", []) or []
     if segments:
-        facts.append(f"Se generaron {len(segments)} segmentos de ruta.")
+        facts.append(f"{len(segments)} route segments were generated.")
 
     for seg in segments[:10]:
         name = seg.get("name") or seg.get("segment_name") or seg.get("label")
         if name:
-            facts.append(f"Segmento de ruta detectado: '{name}'.")
+            facts.append(f"Route segment detected: '{name}'.")
 
     return facts
 
@@ -289,25 +289,25 @@ def _facts_from_aggregate(data: Dict[str, Any]) -> List[str]:
 
     group_by_str = ", ".join(group_by) if group_by else "?"
     facts.append(
-        f"spatial.aggregate agrupó la capa '{layer}' por [{group_by_str}]: {total_groups} grupos distintos."
+        f"spatial.aggregate grouped layer '{layer}' by [{group_by_str}]: {total_groups} distinct groups."
     )
 
     if aggs:
         agg_desc = ", ".join(f"{a['func']}({a['field']})" for a in aggs)
-        facts.append(f"Agregaciones calculadas: {agg_desc}.")
+        facts.append(f"Aggregations computed: {agg_desc}.")
 
     if groups:
         top = groups[0]
         top_key = {k: top.get(k) for k in group_by if k in top}
         top_count = top.get("count")
         facts.append(
-            f"Grupo dominante: {top_key} con {top_count} elementos."
+            f"Dominant group: {top_key} with {top_count} features."
         )
 
     for g in groups[1:5]:
         key = {k: g.get(k) for k in group_by if k in g}
         count = g.get("count")
-        facts.append(f"Grupo {key}: {count} elementos.")
+        facts.append(f"Group {key}: {count} features.")
 
     return facts
 
@@ -321,13 +321,13 @@ def _facts_from_buffer(data: Dict[str, Any]) -> List[str]:
     items = data.get("items") or []
 
     if source.get("type") == "point":
-        src_str = f"el punto ({source.get('lon')}, {source.get('lat')})"
+        src_str = f"point ({source.get('lon')}, {source.get('lat')})"
     else:
-        src_str = f"el elemento {source.get('id')} de la capa '{source.get('layer')}'"
+        src_str = f"feature {source.get('id')} of layer '{source.get('layer')}'"
 
     facts.append(
-        f"spatial.buffer encontró {count_total} elementos de '{target_layer}' "
-        f"en un radio de {buffer_m} m alrededor de {src_str}."
+        f"spatial.buffer found {count_total} features of '{target_layer}' "
+        f"within a {buffer_m} m radius around {src_str}."
     )
 
     if items:
@@ -335,15 +335,15 @@ def _facts_from_buffer(data: Dict[str, Any]) -> List[str]:
         closest_name = closest.get("name") or closest.get("label") or str(closest.get("id", ""))
         closest_dist = closest.get("distance_m")
         if closest_dist is not None:
-            facts.append(f"Elemento más cercano al buffer: '{closest_name}' a {closest_dist:.1f} m.")
+            facts.append(f"Closest feature to the buffer: '{closest_name}' at {closest_dist:.1f} m.")
 
     for item in items[1:5]:
         name = item.get("name") or item.get("label") or str(item.get("id", ""))
         dist = item.get("distance_m")
         if dist is not None:
-            facts.append(f"Elemento '{name}' a {dist:.1f} m.")
+            facts.append(f"Feature '{name}' at {dist:.1f} m.")
         else:
-            facts.append(f"Elemento '{name}' dentro del buffer.")
+            facts.append(f"Feature '{name}' within the buffer.")
 
     return facts
 
@@ -361,21 +361,21 @@ def _facts_from_route_cost(data: Dict[str, Any]) -> List[str]:
     end_snap_m = data.get("end_snap_m")
 
     if path_found:
-        facts.append(f"spatial.route_cost encontró una ruta en la capa '{layer}' (métrica: {metric}).")
+        facts.append(f"spatial.route_cost found a route in layer '{layer}' (metric: {metric}).")
         if total_cost is not None:
-            facts.append(f"Coste total de la ruta: {total_cost:.4f}.")
+            facts.append(f"Total route cost: {total_cost:.4f}.")
         if total_length_m is not None:
-            facts.append(f"Longitud total de la ruta: {total_length_m:.1f} m.")
+            facts.append(f"Total route length: {total_length_m:.1f} m.")
         if segment_ids:
-            facts.append(f"La ruta atraviesa {len(segment_ids)} segmentos (IDs: {segment_ids[:10]}).")
+            facts.append(f"The route traverses {len(segment_ids)} segments (IDs: {segment_ids[:10]}).")
         if start_snap_m is not None:
-            facts.append(f"Distancia de snap inicial: {start_snap_m:.1f} m.")
+            facts.append(f"Start snap distance: {start_snap_m:.1f} m.")
         if end_snap_m is not None:
-            facts.append(f"Distancia de snap final: {end_snap_m:.1f} m.")
+            facts.append(f"End snap distance: {end_snap_m:.1f} m.")
     else:
-        facts.append(f"spatial.route_cost no encontró ruta en la capa '{layer}'.")
+        facts.append(f"spatial.route_cost found no route in layer '{layer}'.")
         if reason:
-            facts.append(f"Motivo: {reason}.")
+            facts.append(f"Reason: {reason}.")
 
     return facts
 
@@ -388,17 +388,17 @@ def _facts_from_dissolve(data: Dict[str, Any]) -> List[str]:
     features = data.get("dissolved_features") or []
 
     facts.append(
-        f"spatial.dissolve fusionó la capa '{layer}' por el campo '{dissolve_field}': "
-        f"{total_groups} grupos resultantes."
+        f"spatial.dissolve merged layer '{layer}' by field '{dissolve_field}': "
+        f"{total_groups} resulting groups."
     )
     for f in features[:5]:
         val = f.get(dissolve_field, "?")
         count = f.get("feature_count", "?")
         area = f.get("dissolved_area_m2")
         if area is not None:
-            facts.append(f"Grupo '{val}': {count} features originales, área fusionada {area:.1f} m².")
+            facts.append(f"Group '{val}': {count} original features, merged area {area:.1f} m².")
         else:
-            facts.append(f"Grupo '{val}': {count} features originales.")
+            facts.append(f"Group '{val}': {count} original features.")
     return facts
 
 
@@ -408,13 +408,13 @@ def _facts_from_centroid(data: Dict[str, Any]) -> List[str]:
     count_total = data.get("count_total", 0)
     items = data.get("items") or []
 
-    facts.append(f"spatial.centroid extrajo {count_total} centroides de la capa '{layer}'.")
+    facts.append(f"spatial.centroid extracted {count_total} centroids from layer '{layer}'.")
     for item in items[:5]:
         lon = item.get("centroid_lon")
         lat = item.get("centroid_lat")
         fid = item.get("id") or item.get("fid")
         if lon is not None and lat is not None:
-            facts.append(f"Centroide del elemento {fid}: ({lon:.5f}, {lat:.5f}).")
+            facts.append(f"Centroid of feature {fid}: ({lon:.5f}, {lat:.5f}).")
     return facts
 
 
@@ -446,11 +446,11 @@ def _facts_from_count_within(data: Dict[str, Any]) -> List[str]:
     src = data.get("source_layer", "")
     tgt = data.get("target_layer", "")
     items = data.get("items") or []
-    facts.append(f"spatial.count_within: conteo de '{tgt}' dentro de cada feature de '{src}'.")
+    facts.append(f"spatial.count_within: count of '{tgt}' within each feature of '{src}'.")
     for item in items[:5]:
         fid = item.get("id") or item.get("fid")
         count = item.get("count_within", 0)
-        facts.append(f"Feature {fid}: {count} elementos de '{tgt}' en su interior.")
+        facts.append(f"Feature {fid}: {count} features of '{tgt}' inside it.")
     return facts
 
 
@@ -461,7 +461,7 @@ def _facts_from_spatial_join(data: Dict[str, Any]) -> List[str]:
     join_type = data.get("join_type", "")
     count = data.get("count_total", len(data.get("items") or []))
     facts.append(
-        f"spatial.spatial_join ({join_type}): adjuntó atributos de '{join}' a {count} features de '{src}'."
+        f"spatial.spatial_join ({join_type}): attached attributes from '{join}' to {count} features of '{src}'."
     )
     return facts
 
@@ -471,15 +471,15 @@ def _facts_from_clip(data: Dict[str, Any]) -> List[str]:
     src = data.get("source_layer", "")
     clip_layer = data.get("clip_layer") or "bbox"
     items = data.get("items") or []
-    facts.append(f"spatial.clip recortó {len(items)} features de '{src}' a la geometría de '{clip_layer}'.")
+    facts.append(f"spatial.clip clipped {len(items)} features of '{src}' to the geometry of '{clip_layer}'.")
     for item in items[:3]:
         fid = item.get("id") or item.get("fid")
         area = item.get("clipped_area_m2")
         length = item.get("clipped_length_m")
         if area and float(area) > 0:
-            facts.append(f"Feature {fid}: área recortada {float(area):.1f} m².")
+            facts.append(f"Feature {fid}: clipped area {float(area):.1f} m².")
         elif length and float(length) > 0:
-            facts.append(f"Feature {fid}: longitud recortada {float(length):.1f} m.")
+            facts.append(f"Feature {fid}: clipped length {float(length):.1f} m.")
     return facts
 
 
@@ -491,11 +491,11 @@ def _facts_from_difference(data: Dict[str, Any]) -> List[str]:
     diff = data.get("difference_area_m2")
     sub_count = data.get("subtracted_features", 0)
     facts.append(
-        f"spatial.difference: área original de '{src}' {orig:.1f} m², "
-        f"área residual tras restar '{sub}': {diff:.1f} m² "
-        f"({sub_count} features restados)."
+        f"spatial.difference: original area of '{src}' {orig:.1f} m², "
+        f"remaining area after subtracting '{sub}': {diff:.1f} m² "
+        f"({sub_count} features subtracted)."
         if orig is not None and diff is not None else
-        f"spatial.difference ejecutado sobre '{src}' restando '{sub}'."
+        f"spatial.difference run on '{src}' subtracting '{sub}'."
     )
     return facts
 
@@ -507,12 +507,12 @@ def _facts_from_grid_stats(data: Dict[str, Any]) -> List[str]:
     non_empty = data.get("non_empty_cells", len(data.get("cells") or []))
     cells = data.get("cells") or []
     facts.append(
-        f"spatial.grid_stats: {non_empty} celdas con elementos de '{layer}' "
-        f"(resolución {cell_size} m)."
+        f"spatial.grid_stats: {non_empty} cells containing features of '{layer}' "
+        f"(resolution {cell_size} m)."
     )
     if cells:
         top = cells[0]
-        facts.append(f"Celda más densa: col={top.get('col')}, row={top.get('row')}, count={top.get('count')}.")
+        facts.append(f"Densest cell: col={top.get('col')}, row={top.get('row')}, count={top.get('count')}.")
     return facts
 
 
@@ -525,16 +525,16 @@ def _facts_from_cluster_dbscan(data: Dict[str, Any]) -> List[str]:
     noise = data.get("noise_count", 0)
     total = data.get("total_features", 0)
     facts.append(
-        f"spatial.cluster_dbscan en '{layer}' (eps={eps_m} m, min_points={min_pts}): "
-        f"{n_clusters} clusters encontrados, {noise} outliers de {total} features totales."
+        f"spatial.cluster_dbscan on '{layer}' (eps={eps_m} m, min_points={min_pts}): "
+        f"{n_clusters} clusters found, {noise} outliers out of {total} total features."
     )
     summary = data.get("cluster_summary") or []
     real = [s for s in summary if s.get("cluster_id") != -1]
     if real:
         top = real[0]
         facts.append(
-            f"Cluster más grande: id={top.get('cluster_id')}, "
-            f"{top.get('count')} features, centroide "
+            f"Largest cluster: id={top.get('cluster_id')}, "
+            f"{top.get('count')} features, centroid "
             f"({top.get('centroid_lon', 0):.5f}, {top.get('centroid_lat', 0):.5f})."
         )
     return facts
@@ -618,10 +618,10 @@ def _facts_from_convex_hull(data: Dict[str, Any]) -> List[str]:
     area = data.get("hull_area_m2")
     lon = data.get("centroid_lon")
     lat = data.get("centroid_lat")
-    area_str = f", área={area:,.0f} m²" if area else ""
-    coord_str = f", centroide ({lon:.5f}, {lat:.5f})" if lon and lat else ""
+    area_str = f", area={area:,.0f} m²" if area else ""
+    coord_str = f", centroid ({lon:.5f}, {lat:.5f})" if lon and lat else ""
     facts.append(
-        f"spatial.convex_hull de '{layer}': {count} features incluidos{area_str}{coord_str}."
+        f"spatial.convex_hull of '{layer}': {count} features included{area_str}{coord_str}."
     )
     return facts
 
@@ -643,15 +643,15 @@ def _facts_from_voronoi(data: Dict[str, Any]) -> List[str]:
     layer = data.get("layer", "")
     count = data.get("polygon_count", 0)
     facts.append(
-        f"spatial.voronoi de '{layer}': {count} polígonos de Voronoi generados."
+        f"spatial.voronoi of '{layer}': {count} Voronoi polygons generated."
     )
     polys = data.get("polygons") or []
     if polys:
         areas = [p.get("voronoi_area_m2", 0) for p in polys if p.get("voronoi_area_m2")]
         if areas:
             facts.append(
-                f"Área media de influencia: {sum(areas)/len(areas):,.0f} m² "
-                f"(rango {min(areas):,.0f}–{max(areas):,.0f} m²)."
+                f"Mean area of influence: {sum(areas)/len(areas):,.0f} m² "
+                f"(range {min(areas):,.0f}–{max(areas):,.0f} m²)."
             )
     return facts
 
@@ -675,15 +675,15 @@ def _facts_from_measure(data: Dict[str, Any]) -> List[str]:
     if group_by:
         groups = data.get("groups") or []
         facts.append(
-            f"spatial.measure de '{layer}' agrupado por '{group_by}': {len(groups)} grupos."
+            f"spatial.measure of '{layer}' grouped by '{group_by}': {len(groups)} groups."
         )
         for g in groups[:3]:
             if geo_type == "line":
                 val = g.get("total_length_m")
-                metric = f"longitud={val:,.0f} m" if val else ""
+                metric = f"length={val:,.0f} m" if val else ""
             elif geo_type == "polygon":
                 val = g.get("total_area_m2")
-                metric = f"área={val:,.0f} m²" if val else ""
+                metric = f"area={val:,.0f} m²" if val else ""
             else:
                 val = g.get("feature_count")
                 metric = f"count={val}" if val else ""
@@ -694,19 +694,19 @@ def _facts_from_measure(data: Dict[str, Any]) -> List[str]:
             total_l = totals.get("total_length_m")
             avg_l = totals.get("avg_length_m")
             facts.append(
-                f"spatial.measure de '{layer}' (líneas): "
-                f"longitud total={total_l:,.0f} m, media={avg_l:,.0f} m/feature."
-                if total_l else f"spatial.measure de '{layer}': sin datos de longitud."
+                f"spatial.measure of '{layer}' (lines): "
+                f"total length={total_l:,.0f} m, mean={avg_l:,.0f} m/feature."
+                if total_l else f"spatial.measure of '{layer}': no length data."
             )
         elif geo_type == "polygon":
             total_a = totals.get("total_area_m2")
             facts.append(
-                f"spatial.measure de '{layer}' (polígonos): área total={total_a:,.0f} m²."
-                if total_a else f"spatial.measure de '{layer}': sin datos de área."
+                f"spatial.measure of '{layer}' (polygons): total area={total_a:,.0f} m²."
+                if total_a else f"spatial.measure of '{layer}': no area data."
             )
         else:
             cnt = totals.get("feature_count", 0)
-            facts.append(f"spatial.measure de '{layer}': {cnt} puntos.")
+            facts.append(f"spatial.measure of '{layer}': {cnt} points.")
     return facts
 
 
@@ -731,11 +731,11 @@ def _facts_from_overlay(data: Dict[str, Any]) -> List[str]:
     is_empty = data.get("is_empty", False)
     if is_empty:
         facts.append(
-            f"spatial.overlay ({mode}) entre '{layer_a}' y '{layer_b}': resultado vacío (sin solapamiento)."
+            f"spatial.overlay ({mode}) between '{layer_a}' and '{layer_b}': empty result (no overlap)."
         )
     else:
         facts.append(
-            f"spatial.overlay ({mode}) entre '{layer_a}' y '{layer_b}': área resultado={area:,.0f} m²."
+            f"spatial.overlay ({mode}) between '{layer_a}' and '{layer_b}': result area={area:,.0f} m²."
         )
     return facts
 
@@ -758,17 +758,17 @@ def _facts_from_nearest_neighbor(data: Dict[str, Any]) -> List[str]:
     nbr = data.get("neighbor_layer", "")
     n = data.get("pair_count", 0)
     max_d = data.get("max_distance_m")
-    max_str = f" (máx {max_d} m)" if max_d else ""
+    max_str = f" (max {max_d} m)" if max_d else ""
     facts.append(
-        f"spatial.nearest_neighbor '{src}' → '{nbr}'{max_str}: {n} pares encontrados."
+        f"spatial.nearest_neighbor '{src}' → '{nbr}'{max_str}: {n} pairs found."
     )
     pairs = data.get("pairs") or []
     if pairs:
         dists = [p.get("distance_m", 0) for p in pairs if p.get("distance_m") is not None]
         if dists:
             facts.append(
-                f"Distancia media al vecino: {sum(dists)/len(dists):,.1f} m "
-                f"(mín {min(dists):,.1f} m, máx {max(dists):,.1f} m)."
+                f"Mean distance to neighbor: {sum(dists)/len(dists):,.1f} m "
+                f"(min {min(dists):,.1f} m, max {max(dists):,.1f} m)."
             )
     return facts
 
@@ -791,7 +791,7 @@ def _facts_from_within_distance(data: Dict[str, Any]) -> List[str]:
     dist = data.get("distance_m", 0)
     total = data.get("total_within_distance", 0)
     facts.append(
-        f"spatial.within_distance: {total} features de '{src}' a menos de {dist} m de '{ref}'."
+        f"spatial.within_distance: {total} features of '{src}' within {dist} m of '{ref}'."
     )
     return facts
 
@@ -815,15 +815,15 @@ def _facts_from_topology_check(data: Dict[str, Any]) -> List[str]:
     invalid = data.get("invalid_geometry_count", 0)
     clean = data.get("is_topologically_clean", False)
     if clean:
-        facts.append(f"spatial.topology_check de '{layer}': {total} features revisados, sin problemas detectados.")
+        facts.append(f"spatial.topology_check of '{layer}': {total} features checked, no issues detected.")
     else:
         facts.append(
-            f"spatial.topology_check de '{layer}': {total} features revisados, "
-            f"{invalid} geometrías inválidas/vacías encontradas."
+            f"spatial.topology_check of '{layer}': {total} features checked, "
+            f"{invalid} invalid/empty geometries found."
         )
         overlap_pairs = data.get("overlapping_pairs_count")
         if overlap_pairs is not None and overlap_pairs > 0:
-            facts.append(f"Además, {overlap_pairs} pares con solapamiento detectados.")
+            facts.append(f"Additionally, {overlap_pairs} overlapping pairs detected.")
     return facts
 
 
@@ -1168,7 +1168,7 @@ def build_tool_facts(step_outputs: List[Dict[str, Any]]) -> List[str]:
         error = step.get("error", "")
 
         if not ok:
-            facts.append(f"La tool '{tool_name}' falló con error: {error}")
+            facts.append(f"Tool '{tool_name}' failed with error: {error}")
             continue
 
         if tool_name == "spatial.summary":
@@ -1220,7 +1220,7 @@ def build_tool_facts(step_outputs: List[Dict[str, Any]]) -> List[str]:
         elif tool_name == "spatial.topology_check":
             facts.extend(_facts_from_topology_check(data))
         else:
-            facts.append(f"La tool '{tool_name}' se ejecutó correctamente.")
+            facts.append(f"Tool '{tool_name}' ran successfully.")
 
     return facts
 
@@ -1295,6 +1295,7 @@ def build_synthesizer_user_prompt(
     plan: Dict[str, Any],
     step_outputs: List[Dict[str, Any]],
     session_context: List[Dict[str, Any]] | None = None,
+    language: str = "",
 ) -> str:
     executed_tool_names = [
         step.get("name")
@@ -1314,6 +1315,7 @@ def build_synthesizer_user_prompt(
     ]
 
     payload = {
+        "answer_language": answer_language(language),
         "goal": goal,
         "agent_name": agent_name,
         "agent_profile": agent_profile,
@@ -1344,6 +1346,7 @@ def synthesize_run(
     plan: Dict[str, Any],
     step_outputs: List[Dict[str, Any]],
     session_context: List[Dict[str, Any]] | None = None,
+    language: str = "",
 ) -> Dict[str, str]:
     """
     Devuelve un dict con 'final_text'. Lo que se resalta en el mapa no lo
@@ -1356,6 +1359,7 @@ def synthesize_run(
         plan=plan,
         step_outputs=step_outputs,
         session_context=session_context,
+        language=language,
     )
     from django.conf import settings as dj_settings
     synthesizer_timeout = float(

@@ -80,6 +80,39 @@ def _inspect_columns(cursor, schema: str, table: str) -> list:
     ]
 
 
+_TEXT_TYPES = {"character varying", "text", "character"}
+_VALUES_MAX_COLUMNS = 15     # columnas de texto que se muestrean por tabla
+_VALUES_SCAN_ROWS = 5000     # filas que se miran por columna
+_VALUES_MAX_DISTINCT = 12    # con más valores distintos no es una categoría
+_VALUES_MAX_LENGTH = 40
+
+
+def sample_field_values(cursor, schema: str, table: str, columns: list) -> dict:
+    """
+    Valores distintos de las columnas que funcionan como categoría (pocos
+    valores, cortos). El planner los necesita para escribir filtros que
+    coincidan con el dato real ("cto", no "CTO"). Mira solo las primeras
+    filas de la tabla, así que el coste no depende de su tamaño.
+    """
+    from psycopg2 import sql
+
+    values = {}
+    for column in columns[:_VALUES_MAX_COLUMNS]:
+        cursor.execute(
+            sql.SQL(
+                "SELECT DISTINCT v FROM (SELECT {col}::text AS v FROM {tbl} "
+                "WHERE {col} IS NOT NULL LIMIT %s) s LIMIT %s"
+            ).format(col=sql.Identifier(column), tbl=sql.Identifier(schema, table)),
+            [_VALUES_SCAN_ROWS, _VALUES_MAX_DISTINCT + 1],
+        )
+        found = [row[0] for row in cursor.fetchall()]
+        if 0 < len(found) <= _VALUES_MAX_DISTINCT and all(
+            len(v) <= _VALUES_MAX_LENGTH for v in found
+        ):
+            values[column] = sorted(found)
+    return values
+
+
 def _psycopg2_connect(conn_cfg: dict):
     """Abre una conexión psycopg2 directa (sin Django) a partir del dict de conexión."""
     params = {
@@ -146,6 +179,21 @@ def inspect_agent_gis(agent) -> list:
                 }
                 if schema != "public":
                     entry["schema"] = schema
+
+                text_cols = [
+                    c["name"] for c in cols
+                    if c["name"] in fields and c["data_type"].lower() in _TEXT_TYPES
+                ]
+                # El muestreo es una ayuda: si falla (permisos, tipos raros) el
+                # catálogo se genera igual, sin valores.
+                try:
+                    with raw_conn.cursor() as cur:
+                        field_values = sample_field_values(cur, schema, table_name, text_cols)
+                except Exception:
+                    raw_conn.rollback()
+                    field_values = {}
+                if field_values:
+                    entry["field_values"] = field_values
 
                 catalog.append(entry)
         finally:

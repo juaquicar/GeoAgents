@@ -106,7 +106,7 @@ class AgentViewSet(viewsets.ModelViewSet):
         agent = self.get_object()
         if not agent.gis_db_connections:
             return Response(
-                {"error": "El agente no tiene conexiones GIS configuradas."},
+                {"error": "The agent has no GIS connections configured."},
                 status=400,
             )
         error = _run_inspect(agent)
@@ -165,19 +165,20 @@ class RunViewSet(viewsets.ModelViewSet):
         Ejecuta el run y devuelve el resultado al terminar.
 
         Con `?async=true` (o `{"async": true}` en el cuerpo) responde 202 al
-        momento y el run corre en segundo plano; el avance se consulta en
+        momento y el run corre en segundo plano (en un hilo o en la cola del
+        worker, según AGENTS_RUN_EXECUTOR); el avance se consulta en
         `GET /api/runs/{id}/progress/`.
         """
         from .background import ALREADY_RUNNING, BUSY, claim_run, start_background_run
 
         run = self.get_object()
-        already = Response({"error": "El run ya se está ejecutando."}, status=409)
+        already = Response({"error": "The run is already executing."}, status=409)
 
         if _truthy(request.query_params.get("async", request.data.get("async"))):
             outcome = start_background_run(run)
             if outcome == BUSY:
                 return Response(
-                    {"error": "Hay demasiados runs en ejecución. Inténtalo en unos segundos."},
+                    {"error": "Too many runs are executing. Try again in a few seconds."},
                     status=429,
                 )
             if outcome == ALREADY_RUNNING:

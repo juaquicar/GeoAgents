@@ -23,26 +23,26 @@ from agents_gis.service import (
 class SpatialBufferTool(BaseTool):
     name = "spatial.buffer"
     description = (
-        "Encuentra elementos de una capa (target_layer) dentro de un radio buffer_m "
-        "alrededor de una geometría fuente. La fuente puede ser un punto explícito "
-        "(source_point) o un elemento de otra capa (source_layer + source_id), lo que "
-        "permite buffers sobre líneas y polígonos. Más potente que spatial.nearby para "
-        "geometrías fuente no puntuales."
+        "Finds features of a layer (target_layer) within a radius buffer_m "
+        "around a source geometry. The source can be an explicit point "
+        "(source_point) or a feature of another layer (source_layer + source_id), which "
+        "allows buffers around lines and polygons. More powerful than spatial.nearby for "
+        "non-point source geometries."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "target_layer": {
                 "type": "string",
-                "description": "Capa donde buscar elementos dentro del buffer.",
+                "description": "Layer in which to search for features inside the buffer.",
             },
             "buffer_m": {
                 "type": "number",
-                "description": "Radio del buffer en metros.",
+                "description": "Buffer radius in meters.",
             },
             "source_point": {
                 "type": "object",
-                "description": "Punto fuente (WGS84). Usar cuando la fuente es un punto explícito.",
+                "description": "Source point (WGS84). Use when the source is an explicit point.",
                 "properties": {
                     "lon": {"type": "number"},
                     "lat": {"type": "number"},
@@ -51,14 +51,14 @@ class SpatialBufferTool(BaseTool):
             },
             "source_layer": {
                 "type": "string",
-                "description": "Capa del elemento fuente. Usar junto con source_id.",
+                "description": "Layer of the source feature. Use together with source_id.",
             },
             "source_id": {
-                "description": "ID del elemento fuente en source_layer (integer o string).",
+                "description": "ID of the source feature in source_layer (integer or string).",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial adicional opcional (WGS84).",
+                "description": "Optional additional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"},
                     "south": {"type": "number"},
@@ -69,15 +69,15 @@ class SpatialBufferTool(BaseTool):
             },
             "filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales sobre target_layer.",
+                "description": "Optional attribute filters on target_layer.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de elementos a devolver (1-200, defecto 50).",
+                "description": "Maximum number of features to return (1-200, default 50).",
             },
             "include_geom": {
                 "type": "boolean",
-                "description": "Incluir geometría GeoJSON de cada elemento.",
+                "description": "Include the GeoJSON geometry of each feature.",
             },
         },
         "required": ["target_layer", "buffer_m"],

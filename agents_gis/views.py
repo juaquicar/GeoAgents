@@ -51,7 +51,7 @@ class GisLayerFeaturesAPIView(APIView):
                 agent_obj = visible_agents(request.user).get(pk=int(agent_id))
                 ctx_token = set_agent_context(agent_obj)
             except (Agent.DoesNotExist, ValueError):
-                return Response({"error": "Agente no encontrado"}, status=404)
+                return Response({"error": "Agent not found"}, status=404)
 
         try:
             return self._handle(request)
@@ -63,7 +63,7 @@ class GisLayerFeaturesAPIView(APIView):
     def _handle(self, request):
         layer_name = request.query_params.get("layer", "").strip()
         if not layer_name:
-            return Response({"error": "Parámetro 'layer' requerido"}, status=400)
+            return Response({"error": "Parameter 'layer' is required"}, status=400)
 
         layer_cfg = _get_layer_cfg(layer_name)
         if not layer_cfg:
@@ -75,7 +75,7 @@ class GisLayerFeaturesAPIView(APIView):
             east  = float(request.query_params["east"])
             north = float(request.query_params["north"])
         except (KeyError, ValueError):
-            return Response({"error": "Parámetros bbox requeridos: west, south, east, north"}, status=400)
+            return Response({"error": "bbox parameters required: west, south, east, north"}, status=400)
 
         max_features = getattr(settings, "GIS_MAP_LAYER_MAX_FEATURES", 1000)
 
@@ -147,7 +147,7 @@ class _AgentGisContextMixin:
         try:
             agent_pk = int(agent_id or 0)
         except (TypeError, ValueError):
-            return Response({"error": "Agente no encontrado"}, status=404)
+            return Response({"error": "Agent not found"}, status=404)
 
         if not agent_pk:
             return handler()
@@ -156,7 +156,7 @@ class _AgentGisContextMixin:
             # Solo agentes que el usuario puede usar: se lee de su BD.
             agent = visible_agents(request.user).get(pk=agent_pk)
         except Agent.DoesNotExist:
-            return Response({"error": "Agente no encontrado"}, status=404)
+            return Response({"error": "Agent not found"}, status=404)
 
         token = set_agent_context(agent)
         try:
@@ -199,7 +199,7 @@ class GisLayerTileAPIView(_AgentGisContextMixin, APIView):
 
     def _tile(self, layer_name, z, x, y):
         if not mvt.tile_is_valid(z, x, y):
-            return Response({"error": "Tesela fuera de rango"}, status=400)
+            return Response({"error": "Tile out of range"}, status=400)
 
         layer_cfg = _get_layer_cfg(layer_name)
         if not layer_cfg:
@@ -216,7 +216,7 @@ class GisLayerTileAPIView(_AgentGisContextMixin, APIView):
                 row = cur.fetchone()
         except Exception:
             logger.exception("Error generando tesela %s/%s/%s/%s", layer_name, z, x, y)
-            return Response({"error": "No se pudo generar la tesela"}, status=500)
+            return Response({"error": "The tile could not be generated"}, status=500)
 
         return self._tile_response(bytes(row[0]) if row and row[0] else b"")
 

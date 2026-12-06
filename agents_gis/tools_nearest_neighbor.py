@@ -21,33 +21,33 @@ from agents_gis.service import (
 class SpatialNearestNeighborTool(BaseTool):
     name = "spatial.nearest_neighbor"
     description = (
-        "Para cada feature de la capa fuente (source_layer) devuelve el feature más cercano "
-        "de la capa vecina (neighbor_layer) usando un índice KNN (operador <->). "
-        "Devuelve la distancia en metros y los atributos del vecino más próximo."
+        "For each feature of the source layer (source_layer) returns the nearest feature "
+        "of the neighbor layer (neighbor_layer) using a KNN index (<-> operator). "
+        "Returns the distance in meters and the attributes of the nearest neighbor."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "source_layer": {
                 "type": "string",
-                "description": "Capa cuyos features se usarán como origen.",
+                "description": "Layer whose features are used as origins.",
             },
             "neighbor_layer": {
                 "type": "string",
-                "description": "Capa en la que buscar el vecino más cercano para cada feature origen.",
+                "description": "Layer in which to search for the nearest neighbor of each origin feature.",
             },
             "neighbor_fields": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Campos de neighbor_layer a incluir en el resultado (deben estar en filter_fields).",
+                "description": "Fields of neighbor_layer to include in the result (must be in filter_fields).",
             },
             "max_distance_m": {
                 "type": "number",
-                "description": "Distancia máxima en metros. Features sin vecino dentro de ese rango se omiten.",
+                "description": "Maximum distance in meters. Features with no neighbor within that range are omitted.",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial sobre la capa fuente (WGS84).",
+                "description": "Spatial filter on the source layer (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -56,15 +56,15 @@ class SpatialNearestNeighborTool(BaseTool):
             },
             "source_filters": {
                 "type": "object",
-                "description": "Filtros de atributo sobre la capa fuente.",
+                "description": "Attribute filters on the source layer.",
             },
             "neighbor_filters": {
                 "type": "object",
-                "description": "Filtros de atributo sobre la capa vecina.",
+                "description": "Attribute filters on the neighbor layer.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de pares (origen, vecino) a devolver (1-500, defecto 100).",
+                "description": "Maximum number of (origin, neighbor) pairs to return (1-500, default 100).",
             },
         },
         "required": ["source_layer", "neighbor_layer"],
@@ -231,7 +231,8 @@ class SpatialNearestNeighborTool(BaseTool):
             LIMIT %s
         """
 
-        all_params = params + nbr_params + dist_params + [limit]
+        # Orden de la SQL: LATERAL (filtros vecino, distancia) → WHERE fuente → LIMIT
+        all_params = nbr_params + dist_params + params + [limit]
 
         with get_gis_connection(src, nbr).cursor() as cur:
             cur.execute(sql, all_params)

@@ -96,6 +96,8 @@ class Run(models.Model):
 
     started_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
+    # Momento en que el run entró en la cola del worker (AGENTS_RUN_EXECUTOR=worker).
+    enqueued_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 

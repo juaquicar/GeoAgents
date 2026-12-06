@@ -427,7 +427,7 @@ def _fetch_network_rows_uncached(layer: Dict[str, Any], args: Dict[str, Any], in
 @register_tool
 class SpatialNetworkTraceTool(BaseTool):
     name = "spatial.network_trace"
-    description = "Traza un camino por una red lineal entre dos puntos sobre una capa de líneas."
+    description = "Traces a path through a linear network between two points on a line layer."
     input_schema = {
         "type": "object",
         "properties": {
@@ -654,7 +654,7 @@ class SpatialNetworkTraceTool(BaseTool):
 @register_tool
 class SpatialRouteCostTool(BaseTool):
     name = "spatial.route_cost"
-    description = "Calcula la ruta óptima en red con coste configurable por longitud, tipo, penalizaciones y restricciones."
+    description = "Computes the optimal network route with a configurable cost by length, type, penalties and restrictions."
     input_schema = {
         "type": "object",
         "properties": {
@@ -805,7 +805,7 @@ class SpatialRouteCostTool(BaseTool):
 @register_tool
 class SpatialNetworkServiceAreaTool(BaseTool):
     name = "spatial.network_service_area"
-    description = "Calcula el área/alcance de servicio sobre topología de red desde un origen con límites por coste o distancia."
+    description = "Computes the service area/reach over the network topology from an origin, limited by cost or distance."
     input_schema = {
         "type": "object",
         "properties": {

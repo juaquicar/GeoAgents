@@ -13,7 +13,7 @@ python manage.py eval_planner --only nearby-portales           # a single case (
 python manage.py eval_planner --json informe.json --min-pass-rate 0.9
 ```
 
-It requires `OPENAI_API_KEY` and consumes tokens: the base suite is 14 planner calls per pass.
+It calls the configured LLM provider (`AGENTS_LLM_PROVIDER` and its key) and consumes tokens: the base suite is 14 planner calls per pass.
 
 Output:
 
@@ -75,4 +75,4 @@ A plan rejected by the validator counts as a failure and as an error.
 - It does not execute the tools: a correct plan can still fail later against real data.
 - It does not evaluate the synthesizer's final text.
 - The learned heuristics (`EpisodePattern`) from the database go into the prompt, so the result can vary between environments.
-- A pass depends on the model: the base suite passes 14/14 (28/28 with `--repeat 2`) with the model it was checked against, at about 14,000 input tokens and 2.4 s per plan. Run it again when you change `AGENTS_DEFAULT_LLM_MODEL`.
+- A pass depends on the model: the base suite passes 14/14 (28/28 with `--repeat 2`) with the model it was checked against, at about 8,000 input tokens (over 90% of them served from the provider's prompt cache) and 2.3 s per plan. Run it again when you change `AGENTS_DEFAULT_LLM_MODEL`.

@@ -43,6 +43,7 @@ dependencies = [
   "djangorestframework>=3.16",
   "networkx>=3.6",
   # 3.x sin probar contra la API real (los tests mockean el LLM).
+  "anthropic>=2.17,<3",
   "openai>=2.26,<3",
   "psycopg2-binary>=2.9",
   "python-dotenv>=1.2",

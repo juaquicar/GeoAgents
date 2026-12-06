@@ -7,7 +7,7 @@ from .registry import register_tool
 @register_tool
 class PingTool(BaseTool):
     name = "utils.ping"
-    description = "Devuelve pong con el message dado."
+    description = "Returns pong with the given message."
     input_schema = {
         "type": "object",
         "properties": {
@@ -23,7 +23,7 @@ class PingTool(BaseTool):
 @register_tool
 class NowTool(BaseTool):
     name = "utils.now"
-    description = "Devuelve la fecha/hora actual (ISO)."
+    description = "Returns the current date/time (ISO)."
     input_schema = {"type": "object", "properties": {}, "required": []}
 
     def invoke(self, *, args, run=None, user=None, **kwargs) -> ToolResult:

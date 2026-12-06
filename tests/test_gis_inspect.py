@@ -281,3 +281,40 @@ class InspectAgentGisRemoteIntegrationTests(TestCase):
         for entry in catalog:
             self.assertEqual(entry.get("schema"), "planex",
                              f"Schema ausente o incorrecto en '{entry['name']}'")
+
+
+class SampleFieldValuesTests(TestCase):
+    """Valores de campos tipo categoría, contra una tabla real."""
+
+    def setUp(self):
+        from django.db import connection
+
+        self.connection = connection
+        with connection.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS t_field_values")
+            cur.execute("CREATE TABLE t_field_values (id serial, kind varchar(20), label text, note text)")
+            cur.execute(
+                "INSERT INTO t_field_values (kind, label, note) "
+                "SELECT (ARRAY['cto','ont','olt'])[1 + g % 3], 'item-' || g, "
+                "CASE WHEN g = 1 THEN repeat('x', 80) END FROM generate_series(1, 60) g"
+            )
+
+    def test_only_category_like_columns_are_sampled(self):
+        from agents_gis.inspect import sample_field_values
+
+        connection = self.connection
+        connection.ensure_connection()
+        with connection.connection.cursor() as cur:
+            values = sample_field_values(cur, "public", "t_field_values", ["kind", "label", "note"])
+        # kind: pocos valores cortos. label: demasiados distintos. note: valor demasiado largo.
+        self.assertEqual(values, {"kind": ["cto", "olt", "ont"]})
+
+    def test_planner_sees_field_values(self):
+        from agents_llm.planner import render_layers_catalog
+
+        text = render_layers_catalog([
+            {"name": "boxes", "id_col": "id", "geometry_kind": "point", "fields": ["kind"],
+             "filter_fields": ["kind"], "field_values": {"kind": ["cto", "ont"]}, "table": "boxes"},
+        ])
+        self.assertIn('"field_values":{"kind":["cto","ont"]}', text)
+        self.assertNotIn("table", text)

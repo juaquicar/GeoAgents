@@ -25,9 +25,9 @@ _MAX_CELLS = 10_000
 class SpatialGridStatsTool(BaseTool):
     name = "spatial.grid_stats"
     description = (
-        "Divide el bbox en una cuadrícula regular de celdas y cuenta (o agrega) "
-        "features de una capa por celda. Devuelve solo las celdas con elementos. "
-        "Ideal para análisis de densidad, mapas de calor y distribución espacial."
+        "Splits the bbox into a regular grid of cells and counts (or aggregates) "
+        "features of a layer per cell. Returns only the cells that contain features. "
+        "Ideal for density analysis, heat maps and spatial distribution."
     )
     input_schema = {
         "type": "object",
@@ -35,7 +35,7 @@ class SpatialGridStatsTool(BaseTool):
             "layer": {"type": "string"},
             "bbox": {
                 "type": "object",
-                "description": "Área de análisis (WGS84). Requerida.",
+                "description": "Analysis area (WGS84). Required.",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -44,12 +44,12 @@ class SpatialGridStatsTool(BaseTool):
             },
             "cell_size_m": {
                 "type": "number",
-                "description": "Tamaño de celda en metros. Defecto 100. Mínimo 10.",
+                "description": "Cell size in meters. Default 100. Minimum 10.",
             },
             "filters": {"type": "object"},
             "agg_field": {
                 "type": "string",
-                "description": "Campo numérico para calcular SUM por celda además del COUNT.",
+                "description": "Numeric field to compute SUM per cell in addition to COUNT.",
             },
         },
         "required": ["layer", "bbox"],

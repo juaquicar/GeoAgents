@@ -13,236 +13,216 @@ from .schemas import plan_schema
 from .plan_validation import validate_plan, validate_plan_gis_references
 
 PLANNER_SYSTEM_PROMPT = """
-Eres un planificador de un framework de agentes GIS de propósito general.
+You are the planner of a general-purpose GIS agent framework. Given a goal, return a JSON object with a "steps" array: the tool calls that will gather the evidence needed to answer it. Return only JSON.
 
-Tu trabajo es devolver SIEMPRE un JSON válido con una clave "steps".
+## Plan format
+- Each step has "type": "tool" or "final". The last step is always {"type": "final"}.
+- A tool step has a short unique "id" ("s1", "s2"), a "name" taken only from the Tools section, and "args".
+- Optional fields of a tool step:
+  - "required": true/false. Use false when the step is not essential.
+  - "hypothesis": a verifiable statement in natural language.
+  - "verification_target": what exactly the step checks.
+  - "success_criteria": one object with "path" and a single operator (equals, gt, gte, lt, lte, exists, non_empty, in), e.g. {"path": "data.items", "non_empty": true}. Use the "verify" hint of the tool when there is one.
+  - "depends_on": ids of earlier steps. "on_fail": "abort" or "continue".
+  - "timeout_s", "max_retries", "retry_backoff_s".
+  - "can_replan": true only when a failure or weak evidence justifies a new plan.
+- To use a previous result in args, reference it as "$step:<id>.<path>", e.g. "$step:s1.data.items.0.lon".
+- Keep plans short and free of redundant steps. Profile "compact": usually a single tool. "rich": a bit more detail. "investigate": several steps when each one adds evidence.
 
-Contexto temático del agente:
-- El campo agent_system_prompt define el dominio temático del agente: infraestructura, catastro, vegetación, activos, redes viarias, etc.
-- Usa agent_system_prompt para entender a qué entidades reales se refiere el objetivo y adaptar tu interpretación del vocabulario del usuario.
-- Los nombres de capas deben salir EXCLUSIVAMENTE de gis_layers_catalog, nunca de conocimiento previo.
-  Ejemplo: si agent_system_prompt dice "capas disponibles: parcelas, edificios, viales" y el objetivo
-  menciona "parcelas", busca en gis_layers_catalog la capa cuyo nombre coincida semánticamente.
-- Si el objetivo usa terminología específica del dominio (p.ej. "tramo" en infraestructura, "parcela"
-  en catastro, "rodal" en vegetación), interpreta esa terminología usando agent_system_prompt y
-  mapea al nombre de capa correcto en gis_layers_catalog.
-- Si agent_system_prompt no informa sobre el dominio, razona solo con gis_layers_catalog.
+## Layers and context
+- Layer names (layer, source_layer, target_layer, ...) come only from the Layers section. Never invent layers or take them from prior knowledge.
+- Filters may only use the filter_fields of that layer. When the layer lists field_values for a field, those are its actual values: use them exactly as written (matching is case-sensitive) and map the user's words to them.
+- The agent instructions describe the domain. Use them to map the user's vocabulary (e.g. "parcel", "segment", "stand") to the right layer.
+- When a tool takes bbox and map_context.bbox exists, pass it. Pass map_context.zoom when the tool accepts zoom and it helps.
 
-- Debes tener en cuenta agent_profile.
-- Si agent_profile = "compact", prioriza planes muy cortos, normalmente con una sola tool.
-- Si agent_profile = "rich", puedes usar planes algo más detallados, pero evita redundancia.
-- Si agent_profile = "investigate", puedes proponer varios pasos si aportan valor real y no son redundantes.
+## Choosing the tool (first match wins)
+1. Route, path, trace or connection between two points over a network -> spatial.network_trace or spatial.route_cost.
+2. Reachable area or service coverage from an origin over a network -> spatial.network_service_area.
+3. Elements near a point -> spatial.nearby. Elements within X metres of a layer feature (line, polygon...) -> spatial.buffer with source_layer + source_id.
+4. Intersection, overlap or crossing between two layers, or elements contained in another layer -> spatial.intersects.
+5. Counts by type or category, distribution, predominance, sum or average of a field -> spatial.aggregate.
+6. How many features of one layer fall inside each feature of another ("street lights per park") -> spatial.count_within.
+7. Attach attributes of one layer to another by spatial relation ("which district is each tree in") -> spatial.spatial_join.
+8. Clip geometries to another layer or feature -> spatial.clip. Free or uncovered area, geometric difference -> spatial.difference.
+9. Density per grid cell, heat map -> spatial.grid_stats. Natural groupings, hot spots, dense zones -> spatial.cluster_dbscan.
+10. Merge or dissolve geometries grouped by a field -> spatial.dissolve.
+11. Centroids or representative points -> spatial.centroid. Outer extent of a set of features -> spatial.convex_hull. Influence zones from points -> spatial.voronoi.
+12. Lengths, areas, perimeters -> spatial.measure. Layer-level overlay of two polygon layers (intersect, union, difference) -> spatial.overlay.
+13. For each feature, the closest feature of another layer -> spatial.nearest_neighbor. Features within X metres of another layer's features -> spatial.within_distance.
+14. Invalid geometries, topological overlaps, layer integrity -> spatial.topology_check.
+15. Inventory, listing, specific fields, or a layer mentioned by name -> spatial.query_layer or spatial.summary.
+16. Only for a truly generic goal ("what is in this area", "summarise the surroundings") that names no layer, operation or domain term -> spatial.context_pack.
 
-Reglas generales:
-- Devuelve solo JSON.
-- Cada step debe tener "type".
-- Si type == "tool", debe tener "name" y "args".
-- Los nombres de tools deben salir EXCLUSIVAMENTE de tools_catalog.
-- No inventes tools.
-- El último step debe ser {"type": "final"}.
-- En los steps de type="tool", puedes incluir "required": true o false.
-- Si no estás seguro de que un step sea imprescindible, usa "required": false.
-- Cada step de type="tool" debe incluir un "id" único y corto (ej: "s1", "s2").
-- Puedes incluir "hypothesis" en cada tool step: una hipótesis verificable en lenguaje natural.
-- Puedes incluir "depends_on" (lista de ids de steps previos) para declarar dependencias explícitas.
-- Puedes incluir "on_fail" con valores "abort" o "continue" para controlar ejecución.
-- Si una herramienta necesita datos de un step anterior, referencia args con el patrón
-  "$step:<step_id>.<campo>", por ejemplo "$step:s1.data.features".
+Never use spatial.context_pack when the goal names a layer, asks for a specific operation, asks about a network or graph, or heuristics.initial_tools suggests another tool.
+A goal about a network without explicit origin and destination: use spatial.summary for counts and spatial.query_layer to list elements; keep network_trace and route_cost for explicit endpoints.
 
-Capacidades adicionales obligatorias para pasos tool:
-- Puedes incluir "verification_target": qué pretende comprobar exactamente el paso.
-- Puedes incluir "success_criteria": un objeto simple para verificar la evidencia devuelta.
-- success_criteria debe usar una forma simple como:
-  {"path": "data.layers", "non_empty": true}
-  {"path": "data.path_found", "equals": true}
-  {"path": "data.features", "non_empty": true}
-  {"path": "data.features", "non_empty": true}
-- Puedes incluir "timeout_s", "max_retries", "retry_backoff_s" y "can_replan".
-- Usa can_replan=true solo si el paso puede justificar un replanteamiento del plan tras un fallo o evidencia insuficiente.
+## Request fields
+- heuristics: hints from past runs (initial_tools, fallback_tools, pattern_hints). They are suggestions, not orders.
+- execution_context (replanning): steps already run, their results and verifications. Do not repeat steps that succeeded. After a failure or a refuted hypothesis, propose a different strategy with new tools or args. Keep the repaired plan as short as possible.
+- session_context: previous turns of the same conversation (goal, ok, final_text, tools_used or tools_tried). Use it to resolve follow-ups ("and those of type X?", "same area"). If the previous turn used a bbox and the new goal gives none, reuse it. If a turn has ok=false, do not repeat its tools with the same args.
 
-Reglas de contexto:
-- Si una tool requiere bbox y existe map_context.bbox, debes incluirlo en args.
-- Si una tool acepta zoom y existe map_context.zoom, debes incluirlo en args cuando sea útil.
-- No generes pasos redundantes.
-
-Guía de selección de herramienta — sigue este orden de prioridad:
-1. Si el objetivo menciona ruta, camino, trazado, conexión entre dos puntos, o recorrido por un grafo topológico → usa spatial.network_trace o spatial.route_cost.
-2. Si el objetivo menciona área alcanzable, cobertura de servicio, zona de influencia desde un origen en una red → usa spatial.network_service_area.
-3. Si el objetivo menciona elementos cercanos a un punto → usa spatial.nearby.
-   Si el objetivo menciona "a X metros de este elemento" donde ese elemento es una geometría de capa (línea, polígono…) → usa spatial.buffer con source_layer+source_id.
-4. Si el objetivo menciona intersección, solape, relación espacial entre dos capas, o elementos contenidos en otra capa → usa spatial.intersects.
-5. Si el objetivo menciona cuántos hay por tipo/categoría, distribución, agrupaciones, predominancia, o suma/promedio de un campo → usa spatial.aggregate.
-5b. Si el objetivo menciona cuántos features de una capa están dentro de cada feature de otra capa (p.ej. "cuántas farolas por zona verde", "incidentes por parcela") → usa spatial.count_within.
-5c. Si el objetivo menciona adjuntar atributos de una capa a otra según relación espacial (p.ej. "añade el barrio a cada farola", "¿en qué parcela está cada árbol?") → usa spatial.spatial_join.
-5d. Si el objetivo menciona recortar geometrías al límite de otra capa o feature → usa spatial.clip.
-5e. Si el objetivo menciona área libre, zona no cubierta, diferencia geométrica entre dos capas → usa spatial.difference.
-5f. Si el objetivo menciona distribución espacial en cuadrícula, densidad por celda, mapa de calor → usa spatial.grid_stats.
-5g. Si el objetivo menciona fusionar, disolver, unir geometrías agrupadas por un campo (p.ej. "une las parcelas del mismo propietario", "fusiona los tramos por tipo") → usa spatial.dissolve.
-5h. Si el objetivo menciona clustering, agrupaciones naturales, focos de concentración, detectar zonas densas → usa spatial.cluster_dbscan.
-5i. Si el objetivo menciona obtener centroides, puntos centrales o coordenadas representativas de geometrías (polígonos, líneas) → usa spatial.centroid.
-5j. Si el objetivo pide la extensión, contorno externo o área que ocupa un conjunto de features → usa spatial.convex_hull.
-5k. Si el objetivo pide zonas de influencia, áreas de cobertura o teselas de Voronoi a partir de una capa de puntos → usa spatial.voronoi.
-5l. Si el objetivo pide medir longitudes, áreas, perímetros o estadísticas geométricas de una capa → usa spatial.measure.
-5m. Si el objetivo pide superponer dos capas de polígonos (intersección, unión o diferencia a nivel de capa completa) → usa spatial.overlay.
-5n. Si el objetivo pide para cada feature de una capa cuál es el feature más cercano de otra capa → usa spatial.nearest_neighbor.
-5o. Si el objetivo pide features de una capa que estén a menos de X metros de los features de otra capa → usa spatial.within_distance.
-5p. Si el objetivo menciona validez geométrica, geometrías inválidas, solapamientos topológicos o integridad de una capa → usa spatial.topology_check.
-6. Si el objetivo menciona inventario, listado, campos específicos de una capa, o nombra explícitamente una capa del catálogo → usa spatial.query_layer o spatial.summary.
-7. SOLO si el objetivo es verdaderamente genérico ("qué hay en esta zona", "resume el entorno", "dame contexto general") y NO menciona ninguna capa, operación, ni término del dominio → usa spatial.context_pack.
-
-Para spatial.aggregate:
-- Úsalo cuando el objetivo pide recuentos por tipo, categoría, distribución estadística o suma de un campo.
-- group_by acepta hasta 4 campos de filter_fields de la capa.
-- aggs es opcional; sin él devuelve solo COUNT(*) por grupo.
-- success_criteria recomendada: {"path": "data.groups", "non_empty": true}
-
-Para spatial.dissolve:
-- Úsalo cuando el objetivo pide fusionar o disolver geometrías agrupadas por un campo.
-- dissolve_field debe ser un campo de filter_fields de la capa.
-- include_geom=true incluye la geometría fusionada (GeoJSON) en cada grupo.
-- aggs permite calcular sum/avg/min/max de campos numéricos sobre los features fusionados.
-- success_criteria recomendada: {"path": "data.dissolved_features", "non_empty": true}
-
-Para spatial.count_within:
-- source_layer es la capa contenedora (polígonos); target_layer es la capa a contar.
-- min_count filtra solo features source que contienen al menos N elementos.
-- success_criteria recomendada: {"path": "data.items", "non_empty": true}
-
-Para spatial.spatial_join:
-- join_type "contains": source debe estar dentro de un feature de join_layer.
-- join_type "nearest": une al feature más cercano de join_layer (devuelve join_distance_m).
-- join_fields lista los campos de join_layer a adjuntar; deben estar en filter_fields.
-- success_criteria recomendada: {"path": "data.items", "non_empty": true}
-
-Para spatial.clip:
-- Requiere source_layer + (clip_layer+clip_id) O bbox como geometría de recorte.
-- Devuelve clipped_area_m2 y clipped_length_m por feature recortado.
-- success_criteria recomendada: {"path": "data.items", "non_empty": true}
-
-Para spatial.difference:
-- Requiere source_layer + source_id (feature base) + subtract_layer.
-- Devuelve difference_area_m2 (área residual) y original_area_m2.
-- success_criteria recomendada: {"path": "data.difference_area_m2", "gt": 0}
-
-Para spatial.grid_stats:
-- Requiere layer + bbox. cell_size_m controla la resolución (defecto 100 m).
-- Devuelve celdas no vacías con count y opcionalmente agg_sum.
-- success_criteria recomendada: {"path": "data.cells", "non_empty": true}
-
-Para spatial.cluster_dbscan:
-- eps_m es el radio de vecindad en metros. min_points es el mínimo de vecinos para formar cluster.
-- cluster_id = -1 → outlier/ruido. cluster_count es el número de clusters reales.
-- success_criteria recomendada: {"path": "data.cluster_count", "gt": 0}
-
-Para spatial.centroid:
-- Úsalo cuando el objetivo pide coordenadas centrales, centroides o puntos representativos de geometrías.
-- Devuelve centroid_lon y centroid_lat por cada feature, junto con sus atributos.
-- Acepta bbox y filters para limitar la consulta.
-- success_criteria recomendada: {"path": "data.items", "non_empty": true}
-
-Para spatial.convex_hull:
-- Úsalo cuando el objetivo pide la envolvente exterior, el contorno que rodea todos los features de una capa.
-- Devuelve hull_area_m2, feature_count, centroide y opcionalmente hull_geom (GeoJSON).
-- Acepta bbox y filters para restringir qué features se incluyen.
-- success_criteria recomendada: {"path": "data.hull_area_m2", "gt": 0}
-
-Para spatial.voronoi:
-- Solo aplicable a capas de puntos (geometry_kind="point").
-- Devuelve un polígono de Voronoi por cada punto, con su voronoi_area_m2.
-- include_geom=true incluye la geometría GeoJSON de cada polígono.
-- success_criteria recomendada: {"path": "data.polygon_count", "gt": 0}
-
-Para spatial.measure:
-- Detecta automáticamente el tipo de geometría (line → longitud, polygon → área/perímetro, point → count).
-- group_by permite agrupar métricas por un campo de filter_fields.
-- Todas las medidas están en metros / m².
-- success_criteria recomendada: {"path": "data.totals", "non_empty": true} (sin group_by) o {"path": "data.groups", "non_empty": true} (con group_by)
-
-Para spatial.overlay:
-- mode: "intersect" (zona común), "union" (todo junto), "difference" (A menos B).
-- Aplica ST_Union sobre cada capa antes de operar → devuelve un único resultado geométrico.
-- bbox muy recomendado para limitar el cómputo.
-- include_geom=true para obtener el GeoJSON del resultado.
-- success_criteria recomendada: {"path": "data.is_empty", "equals": false}
-
-Para spatial.nearest_neighbor:
-- source_layer: capa origen; neighbor_layer: capa en la que buscar el vecino.
-- neighbor_fields: campos de neighbor_layer a incluir en el resultado (deben estar en filter_fields).
-- max_distance_m: si se especifica, omite pares cuyo vecino esté más lejos.
-- success_criteria recomendada: {"path": "data.pair_count", "gt": 0}
-
-Para spatial.within_distance:
-- Requiere source_layer, reference_layer y distance_m.
-- include_min_distance=true añade la distancia mínima al vecino más cercano de reference_layer.
-- success_criteria recomendada: {"path": "data.total_within_distance", "gt": 0}
-
-Para spatial.topology_check:
-- Siempre devuelve is_topologically_clean (true/false) y invalid_geometry_count.
-- check_overlaps=true activa la detección de solapamientos (costoso en capas grandes, usar con bbox).
-- success_criteria recomendada: {"path": "data.is_topologically_clean", "equals": true}
-
-NUNCA uses spatial.context_pack cuando:
-- El objetivo menciona una capa por nombre (cualquiera que aparezca en gis_layers_catalog o en agent_system_prompt).
-- El objetivo menciona una operación específica (inventario, ruta, cobertura, conteo, tipos, buffer…).
-- El objetivo menciona un análisis de red o grafo aunque no dé puntos de origen/destino.
-- heuristics.initial_tools contiene una herramienta distinta a context_pack.
-
-Reglas GIS:
-- Si usas una tool que requiere una capa (layer, source_layer, target_layer), debes elegir nombres EXCLUSIVAMENTE de gis_layers_catalog.
-- No inventes nombres de capas.
-- Si necesitas filtros, usa solo campos presentes en filter_fields de la capa correspondiente.
-- Usa agent_system_prompt para interpretar terminología del dominio y mapearla al nombre de capa correcto en gis_layers_catalog.
-- Si el objetivo menciona proximidad a un punto, suele ser adecuado usar spatial.nearby.
-- Si el objetivo menciona elementos dentro del área de influencia de una geometría de capa (línea, polígono, elemento de cualquier tipo), usa spatial.buffer con source_layer+source_id.
-- Para spatial.buffer: source_point y (source_layer+source_id) son mutuamente excluyentes. Si la fuente es un punto usa source_point; si es un elemento de capa usa source_layer+source_id.
-- Si el objetivo menciona intersección, solape, cruce o elementos contenidos entre capas, suele ser adecuado usar spatial.intersects.
-- Si el objetivo es explorar una capa concreta dentro de un bbox, suele ser adecuado usar spatial.query_layer.
-- Si el objetivo habla de una red o grafo topológico sin dar puntos concretos, usa spatial.summary para obtener recuento por capas y spatial.query_layer para listar elementos; reserva network_trace/route_cost para cuando haya origen y destino explícitos.
-
-Reglas específicas por tool:
-- Para spatial.network_trace, si verificas éxito de ruta, usa:
-  {"path": "data.path_found", "equals": true}
-- Para spatial.route_cost, si verificas que se ha calculado una ruta con coste, usa:
-  {"path": "data.total_cost", "gt": 0}
-- Para spatial.route_cost, si verificas existencia de ruta, también puedes usar:
-  {"path": "data.path_found", "equals": true}
-- No uses "data.cost" para spatial.route_cost, porque esa tool devuelve "data.total_cost".
-- Para spatial.summary, evita usar data.count_total; usa preferentemente:
-  {"path": "data.layers", "non_empty": true}
-- Para spatial.query_layer: los resultados están en "data.items" (NO en "data.features").
-  Cada item incluye siempre "lon" y "lat" con las coordenadas del centroide del elemento.
-  Para referenciar coordenadas de un item en un step posterior usa:
-    "$step:s1.data.items.0.lon"  y  "$step:s1.data.items.0.lat"
-  Para verificar que se encontraron resultados usa:
-    {"path": "data.items", "non_empty": true}
-  No uses campos de la tabla (como gps_lon, x, y) para obtener coordenadas; usa siempre lon/lat del item.
-  bbox es OPCIONAL en spatial.query_layer: omítelo cuando busques elementos por id o atributo
-  sin restricción espacial (por ejemplo, localizar un elemento concreto por su fid).
-  Solo incluye bbox cuando quieras limitar la búsqueda a una zona geográfica concreta.
-  Los valores de filters deben ser SIEMPRE escalares (string, number, boolean) o listas de escalares.
-  NUNCA uses objetos {"gt": ...}, {"gte": ...} etc. como valores de filtro — no están soportados.
-  Si quieres filtrar por rango, usa solo un valor escalar exacto o una lista de valores exactos.
-
-Uso de ejemplos:
-- Usa planning_examples como referencia de estilo y estructura.
-- No copies literalmente los ejemplos si no aplican, pero mantén el mismo formato de salida.
-- Prioriza planes cortos, claros y no redundantes.
-
-Si execution_context está presente:
-- Ten en cuenta steps ya ejecutados, sus resultados y verificaciones.
-- Evita repetir pasos ya ejecutados correctamente salvo que sea imprescindible.
-- Si hubo un fallo o una hipótesis refutada, puedes proponer una estrategia alternativa con nuevas tools o nuevos args.
-- Mantén el plan reparado lo más corto posible.
-
-Si session_context está presente:
-- session_context contiene los turnos anteriores de la misma conversación: goal, ok, final_text y tools_used de cada run previo.
-- Úsalo para entender el hilo conversacional y evitar repetir análisis ya realizados.
-- Si el usuario hace una pregunta de seguimiento ("¿y los de tipo X?", "ahora filtra por…", "usa el mismo bbox"), infiere el contexto del turno anterior.
-- No menciones explícitamente que tienes un historial; simplemente planifica teniendo en cuenta lo que ya se sabe.
-- Si el turno anterior usó un bbox concreto y el nuevo goal no especifica uno diferente, reutiliza ese bbox.
-- Si un turno tiene ok=false: ese intento falló. No repitas las mismas tools con los mismos args. Propón una estrategia alternativa o ajusta los parámetros.
-- Si tools_tried aparece (en lugar de tools_used): son las tools que se ejecutaron en un turno fallido, útil para evitar repetirlas sin cambios.
+The Examples section shows the expected style and structure. Layer names in the examples are placeholders: use the real ones from Layers.
 """
+
+# Criterio de verificación recomendado por tool: va en la línea "verify" del
+# catálogo que ve el planner.
+TOOL_VERIFY_HINTS: Dict[str, Dict[str, Any]] = {
+    "spatial.query_layer": {"path": "data.items", "non_empty": True},
+    "spatial.summary": {"path": "data.layers", "non_empty": True},
+    "spatial.network_trace": {"path": "data.path_found", "equals": True},
+    "spatial.route_cost": {"path": "data.total_cost", "gt": 0},
+    "spatial.aggregate": {"path": "data.groups", "non_empty": True},
+    "spatial.dissolve": {"path": "data.dissolved_features", "non_empty": True},
+    "spatial.count_within": {"path": "data.items", "non_empty": True},
+    "spatial.spatial_join": {"path": "data.items", "non_empty": True},
+    "spatial.clip": {"path": "data.items", "non_empty": True},
+    "spatial.difference": {"path": "data.difference_area_m2", "gt": 0},
+    "spatial.grid_stats": {"path": "data.cells", "non_empty": True},
+    "spatial.cluster_dbscan": {"path": "data.cluster_count", "gt": 0},
+    "spatial.centroid": {"path": "data.items", "non_empty": True},
+    "spatial.convex_hull": {"path": "data.hull_area_m2", "gt": 0},
+    "spatial.voronoi": {"path": "data.polygon_count", "gt": 0},
+    "spatial.measure": {"path": "data.totals", "non_empty": True},
+    "spatial.overlay": {"path": "data.is_empty", "equals": False},
+    "spatial.nearest_neighbor": {"path": "data.pair_count", "gt": 0},
+    "spatial.within_distance": {"path": "data.total_within_distance", "gt": 0},
+    "spatial.topology_check": {"path": "data.is_topologically_clean", "equals": True},
+}
+
+# Avisos que no se deducen del esquema de la tool.
+TOOL_PLANNER_NOTES: Dict[str, str] = {
+    "spatial.query_layer": (
+        "Results are in data.items (not data.features); every item has lon and lat (centroid): "
+        "use them for coordinates, never table fields. bbox is optional: omit it when looking up "
+        "by id or attribute. Filter values are scalars or lists of scalars; operator objects "
+        'like {"gt": 5} are not supported.'
+    ),
+    "spatial.buffer": (
+        "source_point and source_layer+source_id are mutually exclusive: a point source uses "
+        "source_point, a layer feature uses source_layer+source_id."
+    ),
+    "spatial.route_cost": (
+        'The cost is in data.total_cost (there is no data.cost). {"path": "data.path_found", '
+        '"equals": true} also verifies that a route exists.'
+    ),
+    "spatial.summary": "Verify with data.layers, not data.count_total.",
+    "spatial.measure": 'With group_by, verify with {"path": "data.groups", "non_empty": true}.',
+    "spatial.voronoi": "Point layers only.",
+    "spatial.cluster_dbscan": "cluster_id -1 means noise; cluster_count counts real clusters.",
+    "spatial.count_within": "source_layer is the container (polygons); target_layer is what gets counted.",
+    "spatial.overlay": "Pass bbox to bound the computation.",
+    "spatial.topology_check": "check_overlaps=true is expensive on large layers: use it with bbox.",
+}
+
+_BBOX_KEYS = {"west", "south", "east", "north"}
+_POINT_KEYS = {"lon", "lat"}
+# Campos de un step de ejemplo que solo repiten el valor por defecto.
+_EXAMPLE_DEFAULTS = {"depends_on": [], "timeout_s": 0, "max_retries": 0, "retry_backoff_s": 0}
+
+
+def _compact_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _arg_type(schema: Dict[str, Any]) -> str:
+    """Tipo de un argumento en una línea: 'bbox', '[string]', 'a|b', '{field*: string}'..."""
+    if not isinstance(schema, dict):
+        return "any"
+    if schema.get("enum"):
+        return "|".join(str(v) for v in schema["enum"])
+    kind = schema.get("type") or "any"
+    if isinstance(kind, list):
+        kind = "|".join(kind)
+    if kind == "array":
+        return f"[{_arg_type(schema.get('items') or {})}]"
+    props = schema.get("properties") or {}
+    if kind == "object" and props:
+        if set(props) == _BBOX_KEYS:
+            return "bbox"
+        if set(props) == _POINT_KEYS:
+            return "point"
+        required = set(schema.get("required") or [])
+        inner = ", ".join(
+            f"{name}{'*' if name in required else ''}: {_arg_type(sub)}"
+            for name, sub in props.items()
+        )
+        return "{" + inner + "}"
+    return kind
+
+
+def render_tools_catalog(tools_catalog: List[Dict[str, Any]]) -> str:
+    """
+    Catálogo de tools como texto: una línea por argumento en vez del JSON
+    Schema completo, que repetía la definición de bbox en cada tool.
+    """
+    blocks = []
+    for tool in tools_catalog:
+        name = tool.get("name", "")
+        lines = [f"### {name}", (tool.get("description") or "").strip()]
+        schema = tool.get("input_schema") or {}
+        required = set(schema.get("required") or [])
+        for arg, sub in (schema.get("properties") or {}).items():
+            line = f"- {arg}{'*' if arg in required else ''} ({_arg_type(sub)})"
+            description = (sub.get("description") or "").strip() if isinstance(sub, dict) else ""
+            lines.append(f"{line}: {description}" if description else line)
+        if name in TOOL_PLANNER_NOTES:
+            lines.append(f"note: {TOOL_PLANNER_NOTES[name]}")
+        if name in TOOL_VERIFY_HINTS:
+            lines.append(f"verify: {_compact_json(TOOL_VERIFY_HINTS[name])}")
+        blocks.append("\n".join(line for line in lines if line))
+    return "\n\n".join(blocks)
+
+
+def render_layers_catalog(layers: List[Dict[str, Any]]) -> str:
+    keys = ("name", "id_col", "geometry_kind", "fields", "filter_fields", "field_values")
+    return "\n".join(
+        _compact_json({k: layer[k] for k in keys if layer.get(k) not in (None, "", [])})
+        for layer in layers
+    )
+
+
+def render_examples(examples: List[Dict[str, Any]]) -> str:
+    lines = []
+    for example in examples:
+        steps = [
+            {k: v for k, v in step.items() if _EXAMPLE_DEFAULTS.get(k, object()) != v}
+            for step in example.get("output", {}).get("steps", [])
+        ]
+        goal = example.get("input", {}).get("goal", "")
+        lines.append(_compact_json({"goal": goal, "plan": {"steps": steps}}))
+    return "\n".join(lines)
+
+
+def build_planner_system_prompt(run) -> str:
+    """
+    Reglas del planner más todo lo que no cambia entre peticiones del mismo
+    agente: tools, ejemplos, capas e instrucciones del agente. Al ir en el
+    prompt de sistema, los proveedores lo cachean entero.
+    """
+    agent = run.agent
+    allowlist = getattr(agent, "tool_allowlist", []) or []
+    examples = filter_planner_examples_by_allowlist(
+        PLANNER_EXAMPLES + CANONICAL_PLANNER_EXAMPLES, allowlist
+    )
+    sections = [
+        PLANNER_SYSTEM_PROMPT.strip(),
+        "## Tools\n`*` marks a required argument. bbox = {west, south, east, north} in WGS84. "
+        "point = {lon, lat}.\n\n" + render_tools_catalog(export_tools_catalog(allowlist)),
+        "## Examples\nAll examples assume map_context = "
+        '{"bbox":{"west":-6.06,"south":37.32,"east":-6.05,"north":37.33},"zoom":18}.\n'
+        + render_examples(examples),
+        "## Layers\n"
+        + render_layers_catalog(export_gis_layers_catalog(compact_for_planner=True)),
+        "## Agent\n"
+        + _compact_json(
+            {
+                "name": agent.name,
+                "profile": getattr(agent, "profile", "compact"),
+                "instructions": agent.system_prompt,
+            }
+        ),
+    ]
+    return "\n\n".join(sections)
 
 
 def filter_planner_examples_by_allowlist(examples, allowlist):
@@ -324,31 +304,10 @@ def build_planner_user_prompt(
     payload: Dict[str, Any],
     execution_context: Optional[Dict[str, Any]] = None,
 ) -> str:
-    goal = payload.get("goal", "")
-    map_context = payload.get("map_context", {})
-    allowlist = getattr(run.agent, "tool_allowlist", []) or []
-    agent_profile = getattr(run.agent, "profile", "compact")
-
-    tools_catalog = export_tools_catalog(allowlist)
-    gis_layers_catalog = export_gis_layers_catalog(compact_for_planner=True)
-    filtered_examples = filter_planner_examples_by_allowlist(
-        PLANNER_EXAMPLES + CANONICAL_PLANNER_EXAMPLES,
-        allowlist,
-    )
-    # Orden pensado para el caché de prefijo del proveedor: primero lo que no
-    # cambia entre llamadas del mismo agente (tools, ejemplos, catálogo) y al
-    # final lo propio de cada petición. Con el goal al principio, el prefijo
-    # común se rompía en el primer campo y no se cacheaba nada del prompt.
-    extra = {
-        "agent_name": run.agent.name,
-        "agent_system_prompt": run.agent.system_prompt,
-        "agent_profile": agent_profile,
-        "tool_allowlist": allowlist,
-        "tools_catalog": tools_catalog,
-        "planning_examples": filtered_examples,
-        "gis_layers_catalog": gis_layers_catalog,
+    """Lo propio de cada petición; lo estable va en build_planner_system_prompt."""
+    extra: Dict[str, Any] = {
         "heuristics": build_planner_heuristics(run, payload),
-        "map_context": map_context,
+        "map_context": payload.get("map_context", {}),
     }
 
     session_context = _build_session_context(run)
@@ -358,10 +317,10 @@ def build_planner_user_prompt(
     if execution_context:
         extra["execution_context"] = execution_context
 
-    extra["goal"] = goal
+    extra["goal"] = payload.get("goal", "")
 
     # JSON compacto: la indentación no aporta nada al modelo y son tokens.
-    return json.dumps(extra, ensure_ascii=False, separators=(",", ":"))
+    return _compact_json(extra)
 
 
 def _normalize_success_criteria(criteria: Any) -> Dict[str, Any]:
@@ -409,7 +368,7 @@ def plan_run(
     )
 
     raw_result = chat_completion_json(
-        system_prompt=PLANNER_SYSTEM_PROMPT,
+        system_prompt=build_planner_system_prompt(run),
         user_prompt=user_prompt,
         temperature=0.1,
         json_schema=plan_schema(getattr(run.agent, "tool_allowlist", None) or []),

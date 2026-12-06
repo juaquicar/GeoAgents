@@ -160,8 +160,8 @@ class RunSuiteTests(TestCase):
         self.assertEqual(report["summary"]["errors"], 1)
         self.assertEqual(len(seen), 3)
         # El prompt lleva el catálogo de la suite y nada se guarda.
-        prompt = json.loads(mock_chat.call_args_list[0].kwargs["user_prompt"])
-        self.assertIn("portales", json.dumps(prompt["gis_layers_catalog"]))
+        system_prompt = mock_chat.call_args_list[0].kwargs["system_prompt"]
+        self.assertIn('"name":"portales"', system_prompt.split("## Layers\n")[1])
         self.assertFalse(Agent.objects.exists())
         self.assertFalse(Run.objects.exists())
 

@@ -246,7 +246,18 @@ else:
     ]
 
 
+# LLM: proveedor (openai, anthropic, opencode-go u openai-compatible), su clave
+# y, si hace falta, la URL base. AGENTS_LLM_API_KEY vale para cualquiera y
+# tiene preferencia sobre la clave propia de cada proveedor.
+AGENTS_LLM_PROVIDER = os.getenv("AGENTS_LLM_PROVIDER", "openai")
+AGENTS_LLM_API_KEY = os.getenv("AGENTS_LLM_API_KEY", "")
+AGENTS_LLM_BASE_URL = os.getenv("AGENTS_LLM_BASE_URL", "")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+OPENCODE_API_KEY = os.getenv("OPENCODE_API_KEY", "")
+# Esfuerzo de razonamiento para Claude (low, medium, high, xhigh, max). Vacío =
+# el valor por defecto del modelo.
+AGENTS_LLM_EFFORT = os.getenv("AGENTS_LLM_EFFORT", "")
 GIS_MAP_LAYER_MAX_FEATURES = int(os.getenv("GIS_MAP_LAYER_MAX_FEATURES", "1000"))
 # Teselas vectoriales (MVT) del visor: zoom mínimo al que se sirven, máximo de
 # features por tesela y capa (0 = sin límite) y de atributos por feature.
@@ -254,10 +265,8 @@ GIS_MVT_MIN_ZOOM = int(os.getenv("GIS_MVT_MIN_ZOOM", "13"))
 GIS_MVT_MAX_ZOOM = int(os.getenv("GIS_MVT_MAX_ZOOM", "18"))
 GIS_MVT_TILE_MAX_FEATURES = int(os.getenv("GIS_MVT_TILE_MAX_FEATURES", "5000"))
 GIS_MVT_MAX_FIELDS = int(os.getenv("GIS_MVT_MAX_FIELDS", "12"))
-AGENTS_DEFAULT_LLM_MODEL = os.getenv(
-    "AGENTS_DEFAULT_LLM_MODEL",
-    "gpt-4o-mini"
-)
+# Vacío = modelo por defecto del proveedor (ver agents_llm.client).
+AGENTS_DEFAULT_LLM_MODEL = os.getenv("AGENTS_DEFAULT_LLM_MODEL", "")
 AGENTS_MAX_PLANNER_TOOL_STEPS = int(
     os.getenv("AGENTS_MAX_PLANNER_TOOL_STEPS", "5")
 )
@@ -267,11 +276,17 @@ AGENTS_FINAL_GEOJSON_LIMIT = int(
 # Runs en segundo plano (POST /api/runs/{id}/execute/?async=true): cuántos
 # pueden correr a la vez en este proceso, y a partir de cuántos segundos un run
 # que sigue en "running" se da por colgado y se puede volver a lanzar.
+# Quién ejecuta los runs en segundo plano: "thread" (hilos del proceso web) o
+# "worker" (cola en la base de datos + `python manage.py run_worker`).
+AGENTS_RUN_EXECUTOR = os.getenv("AGENTS_RUN_EXECUTOR", "thread")
 AGENTS_ASYNC_MAX_RUNS = int(os.getenv("AGENTS_ASYNC_MAX_RUNS", "4"))
 AGENTS_RUN_STALE_AFTER_S = int(os.getenv("AGENTS_RUN_STALE_AFTER_S", "900"))
 AGENTS_SYNTHESIZER_TIMEOUT_SECONDS = float(
     os.getenv("AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", "120")
 )
+# Idioma de las respuestas: "auto" (el del objetivo), un código ("es", "en") o
+# un nombre. Un run puede pedir otro con el campo "language" de su entrada.
+AGENTS_RESPONSE_LANGUAGE = os.getenv("AGENTS_RESPONSE_LANGUAGE", "auto")
 # Structured outputs: el planner y el sintetizador envían un esquema JSON al
 # LLM. Los modelos que no lo admiten caen solos a modo JSON libre.
 AGENTS_LLM_STRUCTURED_OUTPUTS = _env_bool("AGENTS_LLM_STRUCTURED_OUTPUTS", True)
@@ -282,7 +297,7 @@ AGENTS_OPENAI_MAX_RETRIES = int(os.getenv("AGENTS_OPENAI_MAX_RETRIES", "2"))
 # Segundos que se reutilizan los tramos de red leídos de la BD entre llamadas
 # a las tools de red con la misma capa y bbox (0 = sin caché).
 AGENTS_GIS_NETWORK_CACHE_TTL_S = float(os.getenv("AGENTS_GIS_NETWORK_CACHE_TTL_S", "30"))
-# OPENAI_API_KEY se comprueba al crear el cliente (agents_llm.client), no al
+# La clave del LLM se comprueba al crear el cliente (agents_llm.client), no al
 # arrancar: migraciones, tests y CI no necesitan la clave.
 
 # Límites de las conexiones GIS de agentes (ver agents_gis.service)

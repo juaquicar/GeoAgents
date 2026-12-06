@@ -1,16 +1,47 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+/* En una capa por debajo de las utilidades: sin capa, el CSS de MapLibre
+   (position: relative en .maplibregl-map) ganaría a `absolute inset-0`. */
+@import 'maplibre-gl/dist/maplibre-gl.css' layer(components);
+@plugin '@tailwindcss/typography';
 
-@layer components {
-  .sidebar-btn { @apply flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors; }
-  .sidebar-btn.active { @apply bg-indigo-600 text-white; }
-  .sidebar-btn:not(.active) { @apply text-slate-300 hover:bg-slate-700 hover:text-white; }
-  .step-badge { @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium; }
-  .json-pre { @apply text-xs bg-slate-950 text-green-400 p-3 rounded-lg overflow-auto max-h-64 font-mono; }
-  .chat-bubble-user { @apply bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-2 max-w-[75%] ml-auto; }
-  .chat-bubble-agent { @apply bg-slate-700 text-slate-100 rounded-2xl rounded-tl-sm px-4 py-2 max-w-[85%] prose prose-invert prose-sm; }
-  .tag { @apply inline-block bg-slate-600 text-slate-200 text-xs px-2 py-0.5 rounded mr-1 mb-1; }
+/* Tailwind 4 usa currentcolor como color de borde por defecto; el visor da por
+   hecho el gris de Tailwind 3 en los bordes sin color explícito. */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+.prose-invert { --tw-prose-invert-body: #cbd5e1; }
+
+@utility sidebar-btn {
+  @apply flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-colors;
+  &.active {
+    @apply bg-indigo-600 text-white;
+  }
+  &:not(.active) {
+    @apply text-slate-300 hover:bg-slate-700 hover:text-white;
+  }
+}
+
+@utility step-badge {
+  @apply inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium;
+}
+
+@utility json-pre {
+  @apply text-xs bg-slate-950 text-green-400 p-3 rounded-lg overflow-auto max-h-64 font-mono;
+}
+
+@utility chat-bubble-user {
+  @apply bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-2 max-w-[75%] ml-auto;
+}
+
+@utility chat-bubble-agent {
+  @apply bg-slate-700 text-slate-100 rounded-2xl rounded-tl-sm px-4 py-2 max-w-[85%] prose prose-invert prose-sm;
+}
+
+@utility tag {
+  @apply inline-block bg-slate-600 text-slate-200 text-xs px-2 py-0.5 rounded-sm mr-1 mb-1;
 }
 
 [x-cloak] { display: none !important; }

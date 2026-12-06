@@ -20,7 +20,7 @@ from agents_gis import service, tools_network_trace
 from agents_gis.context import _current_agent, set_agent_context
 from agents_gis.tools_nearby import SpatialNearbyTool
 from agents_llm import client as llm_client
-from agents_llm.planner import build_planner_user_prompt
+from agents_llm.planner import build_planner_system_prompt, build_planner_user_prompt
 
 LON, LAT = -3.7038, 40.4168
 
@@ -117,21 +117,44 @@ class PlannerPromptTests(TestCase):
             {"goal": goal, "map_context": {"bbox": {"west": bbox_west}, "zoom": 17}},
         )
 
-    def test_static_part_is_a_shared_prefix_across_requests(self):
-        a = self._prompt("cuenta los portales de la zona", -3.70)
-        b = self._prompt("ruta más corta entre dos puntos", -6.05)
+    def test_static_part_lives_in_the_system_prompt(self):
+        # Tools, ejemplos y catálogo de capas van en el prompt de sistema, que
+        # es idéntico entre peticiones del mismo agente (cacheable entero).
+        system = build_planner_system_prompt(self.run)
+        for section in ("## Tools", "## Examples", "## Layers", "## Agent"):
+            self.assertIn(section, system)
+        self.assertIn("spatial.query_layer", system)
+        self.assertIn(PTS_4326["name"], system)
+        self.assertEqual(system, build_planner_system_prompt(self.run))
 
-        common = 0
-        for ca, cb in zip(a, b):
-            if ca != cb:
-                break
-            common += 1
-        prefix = a[:common]
+        user = self._prompt("cuenta los portales de la zona", -3.70)
+        self.assertLess(len(user), len(system) / 5)
+        self.assertNotIn("tools_catalog", user)
 
-        # Tools, ejemplos y catálogo de capas caen dentro del prefijo común.
-        for key in ('"tools_catalog"', '"planning_examples"', '"gis_layers_catalog"'):
-            self.assertIn(key, prefix)
-        self.assertGreater(common / len(a), 0.8)
+    def test_tools_are_rendered_as_compact_signatures(self):
+        from agents_llm.planner import render_tools_catalog
+
+        text = render_tools_catalog([{
+            "name": "spatial.demo",
+            "description": "Demo tool.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "layer": {"type": "string", "description": "Layer name."},
+                    "bbox": {"type": "object", "properties": {
+                        k: {"type": "number"} for k in ("west", "south", "east", "north")}},
+                    "mode": {"type": "string", "enum": ["a", "b"]},
+                    "aggs": {"type": "array", "items": {"type": "object", "properties": {
+                        "field": {"type": "string"}}, "required": ["field"]}},
+                },
+                "required": ["layer"],
+            },
+        }])
+        self.assertIn("- layer* (string): Layer name.", text)
+        self.assertIn("- bbox (bbox)", text)
+        self.assertIn("- mode (a|b)", text)
+        self.assertIn("- aggs ([{field*: string}])", text)
+        self.assertNotIn("properties", text)
 
     def test_goal_goes_last_and_json_is_compact(self):
         prompt = self._prompt("cuenta los portales", -3.70)

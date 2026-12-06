@@ -6,6 +6,15 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* LLM providers: `AGENTS_LLM_PROVIDER` selects OpenAI, Anthropic (official SDK, Messages API, cached system
+  prompt), OpenCode Go or any OpenAI-compatible endpoint (`AGENTS_LLM_BASE_URL`).
+* Answer language: `AGENTS_RESPONSE_LANGUAGE` (`auto` by default: the language of the question) and a
+  per-run `language` field. The viewer is available in English and Spanish.
+* Worker queue for background runs: with `AGENTS_RUN_EXECUTOR=worker`, `?async=true` queues the run in the
+  database and `python manage.py run_worker` executes it. Migration `0016` adds `Run.enqueued_at`.
+* `scripts/seed_demo_network.py`: a larger synthetic fibre network for the demo layers.
+* Layer introspection records the values of category-like text fields (`field_values`) and the planner
+  sees them, so filters match the stored value (`cto`, not `CTO`).
 * Structured outputs: the planner and the synthesizer send a JSON schema to the LLM. The plan schema limits
   tool names to the agent's allowlist; the synthesis schema is strict. Models that reject it fall back to
   JSON mode (`AGENTS_LLM_STRUCTURED_OUTPUTS=false` turns it off).
@@ -25,6 +34,14 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* Planner prompt rewritten: tools are listed as one-line signatures instead of full JSON Schemas, everything
+  that is stable for an agent (rules, tools, examples, layers) moved to the system prompt so providers cache
+  it, and the request carries only the goal and its context. About 8,000 input tokens per plan instead of
+  14,000, with the same eval results (28/28).
+* Planner and synthesizer prompts, tool descriptions and the facts passed to the synthesizer are now in
+  English; API error messages too.
+* The viewer builds with Tailwind CSS 4 (Vite plugin, no PostCSS config); `npm audit` reports no advisories.
+* `AGENTS_DEFAULT_LLM_MODEL` may be left empty to use the provider's default model.
 * The viewer is now a Vite project in `frontend/` (Alpine.js, MapLibre GL 5 and Tailwind CSS bundled instead of
   loaded from CDNs). Its build is committed in `frontend/dist` and served by Django through WhiteNoise,
   also with `DJANGO_DEBUG=false`. `templates/index.html` is gone.
@@ -54,6 +71,13 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Fixed
 
+* `spatial.count_within`, `spatial.intersects`, `spatial.nearest_neighbor` and `spatial.within_distance`
+  bound their SQL parameters in the wrong order when a bbox and attribute filters were combined, and failed
+  with a type error.
+* `spatial.spatial_join` failed in its default `nearest` mode, `spatial.clip` failed when clipping by bbox
+  only, and `spatial.difference` failed when both layers used the same geometry column name.
+* The chat map collapsed to 300 px high after the Tailwind 4 upgrade (MapLibre's stylesheet overrode the
+  positioning utilities).
 * Plan normalization replaced correct tool choices with generic ones picked by goal keywords: `count_within`
   became `intersects` ("dentro de"), `nearest_neighbor` became `nearby` ("cercana") and a layer listing became
   `context_pack` ("que hay"). Found by running the planner evals against a real model (11/14 → 14/14).

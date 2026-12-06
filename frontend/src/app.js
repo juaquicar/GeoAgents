@@ -2,6 +2,7 @@ import maplibregl from 'maplibre-gl';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { BASEMAPS, buildBasemapSource, BasemapSwitcherControl } from './basemaps.js';
+import { LANGUAGES, LANG_EVENT, detectLang, isSupportedLang, persistLang, applyDocumentLang, translate } from './i18n.js';
 
 // ── ALPINE APP ───────────────────────────────────────────
 export function app() {
@@ -10,6 +11,8 @@ export function app() {
     loginForm: { username: '', password: '' },
     loginError: '', loginLoading: false,
     page: 'chat',
+    lang: detectLang(),
+    languages: LANGUAGES,
 
     chat: {
       agentId: '', input: '', messages: [], thinking: false, progressText: '', currentRunId: null,
@@ -49,6 +52,7 @@ export function app() {
 
     // ── INIT ─────────────────────────────────────────────
     async init() {
+      applyDocumentLang(this.lang);
       if (this.token) await this.loadAll();
       this.$watch('page', async (v) => {
         if (v === 'chat') { await this.$nextTick(); this.initChatMap(); }
@@ -68,20 +72,31 @@ export function app() {
       await Promise.all([this.loadAgents(), this.loadTools(), this.loadLayers()]);
     },
 
+    // ── I18N ─────────────────────────────────────────────
+    // Lee this.lang, así que Alpine vuelve a pintar al cambiar de idioma.
+    t(key, params) { return translate(this.lang, key, params); },
+    setLang(code) {
+      if (!isSupportedLang(code) || code === this.lang) return;
+      this.lang = code;
+      persistLang(code);
+      applyDocumentLang(code);
+      window.dispatchEvent(new CustomEvent(LANG_EVENT, { detail: code }));
+    },
+
     // ── AUTH ─────────────────────────────────────────────
     async login() {
       this.loginLoading = true; this.loginError = '';
       try {
         const r = await fetch('/api/token/', { method:'POST',
           headers:{'Content-Type':'application/json'}, body:JSON.stringify(this.loginForm) });
-        if (!r.ok) { this.loginError = 'Usuario o contraseña incorrectos'; return; }
+        if (!r.ok) { this.loginError = this.t('login.invalidCredentials'); return; }
         const d = await r.json();
         this.token = d.token;
         localStorage.setItem('ga_token', d.token);
         await this.loadAll();
         await this.$nextTick(); this.initChatMap();
         this.setPage('chat');
-      } catch(e) { this.loginError = 'Error de conexión'; }
+      } catch(e) { this.loginError = this.t('login.connectionError'); }
       finally { this.loginLoading = false; }
     },
     logout() { this.token = ''; localStorage.removeItem('ga_token'); },
@@ -139,7 +154,8 @@ export function app() {
 
         if (sourceId === 'chat-highlight' || sourceId === 'map-highlight') {
           const ft = props._feature_type || 'result';
-          label = { result:'Resultado', source:'Origen', neighbor:'Vecino', connection:'Conexión' }[ft] || ft;
+          label = { result: this.t('feature.result'), source: this.t('feature.source'),
+                    neighbor: this.t('feature.neighbor'), connection: this.t('feature.connection') }[ft] || ft;
           color = this._getHighlightColor(ft);
         } else if (sourceId.startsWith('ui-mvt-src-')) {
           label = sourceId.slice('ui-mvt-src-'.length);
@@ -296,7 +312,7 @@ export function app() {
       this.chatMapInstance.on('load', () => {
         this.chatMapInstance._gaLoaded = true;
         this.chatMapInstance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-        this.chatMapInstance.addControl(new BasemapSwitcherControl(), 'top-right');
+        this.chatMapInstance.addControl(new BasemapSwitcherControl(this.lang), 'top-right');
         this._registerMapHandlers(this.chatMapInstance);
 
         const updateCtx = () => {
@@ -359,17 +375,17 @@ export function app() {
       const goal = this.chat.input.trim();
       if (!goal || !this.chat.agentId || this.chat.thinking) return;
       this.chat.messages.push({ role:'user', content:goal });
-      this.chat.input = ''; this.chat.thinking = true; this.chat.progressText = 'Planificando…';
+      this.chat.input = ''; this.chat.thinking = true; this.chat.progressText = this.t('progress.planning');
       this.scrollChat();
 
       try {
         const payload = {
           agent: parseInt(this.chat.agentId),
-          input_json: { goal, map_context: { ...this.chat.mapContext } },
+          input_json: { goal, map_context: { ...this.chat.mapContext }, language: this.lang },
         };
         const create = await this.api('POST', '/api/runs/', payload);
         if (!create.ok) {
-          this.chat.messages.push({ role:'agent', content:`Error al crear run: ${JSON.stringify(create.data)}` });
+          this.chat.messages.push({ role:'agent', content: this.t('chat.errorCreateRun', { detail: JSON.stringify(create.data) }) });
           return;
         }
         const runId = create.data.id;
@@ -378,19 +394,19 @@ export function app() {
           this.chat.progressText = this._progressLabel(step); this.scrollChat();
         });
         if (!exec.ok) {
-          this.chat.messages.push({ role:'agent', content:`Error al ejecutar: ${JSON.stringify(exec.data)}` });
+          this.chat.messages.push({ role:'agent', content: this.t('chat.errorExecute', { detail: JSON.stringify(exec.data) }) });
           return;
         }
         const run = exec.data;
         const answer = run.final_text || run.output_json?.final_text || run.output_json?.answer || run.output_json?.summary
-          || (run.status === 'failed' ? `El run falló: ${run.error || 'error desconocido'}` : '(Sin respuesta del agente)');
+          || (run.status === 'failed' ? this.t('chat.runFailed', { error: run.error || this.t('common.unknownError') }) : this.t('chat.noAgentAnswer'));
         const stepsResp = await this.api('GET', `/api/runs/${runId}/steps/`);
         const steps = stepsResp.ok ? (stepsResp.data?.results || stepsResp.data || []) : [];
         // Lo que se resalta lo decide el backend (capa + ids de los resultados).
         const geoR = await this.api('GET', `/api/runs/${runId}/geojson/`);
         const mapFeatures = geoR.ok ? (geoR.data.features || []) : [];
         const hasMapResult = mapFeatures.length > 0;
-        this.chat.messages.push({ role:'agent', content: answer||'(Sin respuesta)', runId, steps: steps.slice(0,10), hasMapResult });
+        this.chat.messages.push({ role:'agent', content: answer || this.t('chat.noAnswer'), runId, steps: steps.slice(0,10), hasMapResult });
         if (this.page === 'runs') this.loadRuns();
         if (hasMapResult) this.addFinalGeoJsonToMap(mapFeatures, 'chat');
       } catch(e) {
@@ -409,9 +425,9 @@ export function app() {
       if (r.ok && r.data.features?.length > 0) {
         this.addFinalGeoJsonToMap(r.data.features, 'chat');
       } else if (!r.ok) {
-        this.showToast(`Error GeoJSON: ${r.data?.error || JSON.stringify(r.data)}`, 'error');
+        this.showToast(this.t('map.geojsonError', { detail: r.data?.error || JSON.stringify(r.data) }), 'error');
       } else {
-        this.showToast('El resultado no contiene geometrías visualizables (0 features)', 'error');
+        this.showToast(this.t('map.noGeometries'), 'error');
       }
     },
 
@@ -432,7 +448,7 @@ export function app() {
       }
       if (features.length > 0) {
         this.addFeaturesToMapTarget(features, target);
-        this.showToast(`${features.length} features añadidas al mapa`);
+        this.showToast(this.t('map.featuresAddedToMap', { count: features.length }));
       }
     },
 
@@ -503,20 +519,20 @@ export function app() {
       const ms = step.latency_ms ? ` (${step.latency_ms} ms)` : '';
       if (step.kind === 'tool') {
         const mark = step.reused ? '↺' : (step.ok ? '✓' : '✗');
-        return `${mark} ${step.name}${ms} · siguiente paso…`;
+        return `${mark} ${step.name}${ms} · ${this.t('progress.nextStep')}`;
       }
-      if (step.name === 'run.start') return 'Planificando…';
-      if (step.name === 'llm.plan') return `Plan listo${ms} · ejecutando herramientas…`;
-      if (step.name === 'llm.replan.request') return 'Un paso falló · replanificando…';
-      if (step.name === 'llm.replan') return `Nuevo plan${ms} · ejecutando herramientas…`;
-      if (step.name === 'llm.synthesize') return 'Respuesta redactada · preparando el mapa…';
-      if (step.kind === 'error') return 'El run terminó con error';
-      return this.chat.progressText || 'Procesando…';
+      if (step.name === 'run.start') return this.t('progress.planning');
+      if (step.name === 'llm.plan') return this.t('progress.planReady', { ms });
+      if (step.name === 'llm.replan.request') return this.t('progress.replanning');
+      if (step.name === 'llm.replan') return this.t('progress.newPlan', { ms });
+      if (step.name === 'llm.synthesize') return this.t('progress.synthesized');
+      if (step.kind === 'error') return this.t('progress.runError');
+      return this.chat.progressText || this.t('common.processing');
     },
     async executeRun(id) {
       const r = await this._executeRunLive(id);
-      if (r.ok) { await this.selectRun(r.data); this.showToast('Run ejecutado'); }
-      else this.showToast('Error al ejecutar run','error');
+      if (r.ok) { await this.selectRun(r.data); this.showToast(this.t('runs.executed')); }
+      else this.showToast(this.t('runs.executeError'), 'error');
     },
     async showRunOnMap(run) {
       this.setPage('map');
@@ -564,7 +580,7 @@ export function app() {
         { 'fill-color': ftColor, 'fill-opacity': byType(0.36, 0.3, 0.3, 0, 0.36) });
       add('outline-glow', 'line', isPolygon,
         { 'line-color': ftColor, 'line-width': 12, 'line-blur': 6, 'line-opacity': 0.58 }, round);
-      add('outline', 'line', isPolygon,
+      add('outline-solid', 'line', isPolygon,
         { 'line-color': ftColor, 'line-width': 3 }, round);
       add('line-glow', 'line', isLine,
         { 'line-color': ftColor, 'line-width': byType(16, 12, 12, 0, 16), 'line-blur': 6,
@@ -595,7 +611,7 @@ export function app() {
       this.agentForm.data = agent
         ? { ...agent, tool_allowlist: [...(agent.tool_allowlist||[])],
             gis_db_connections: JSON.parse(JSON.stringify(agent.gis_db_connections || [])) }
-        : { name:'', system_prompt:'Eres un agente espacial analítico.',
+        : { name:'', system_prompt: this.t('agents.defaultSystemPrompt'),
             profile:'investigate', is_active:true, tool_allowlist:[], gis_db_connections:[] };
       this.agentForm.inspecting = false;
       this.agentForm.open = true;
@@ -628,13 +644,13 @@ export function app() {
     },
     async saveAgent() {
       const d = this.agentForm.data;
-      if (!d.name) { this.showToast('El nombre es requerido','error'); return; }
+      if (!d.name) { this.showToast(this.t('agents.nameRequired'), 'error'); return; }
       const r = await this.api(d.id?'PATCH':'POST', d.id?`/api/agents/${d.id}/`:'/api/agents/', d);
       if (r.ok) {
         Object.assign(this.agentForm.data, r.data);
         await this.loadAgents();
         if (!d.id) this.agentForm.open = false;
-        this.showToast(d.id?'Agente actualizado':'Agente creado');
+        this.showToast(d.id ? this.t('agents.updated') : this.t('agents.created'));
         if (r.data.inspect_error) this.showToast(`Inspect: ${r.data.inspect_error}`, 'error');
       } else {
         this.showToast(`Error: ${JSON.stringify(r.data)}`,'error');
@@ -663,24 +679,24 @@ export function app() {
     },
     async inspectAgentGis() {
       const id = this.agentForm.data.id;
-      if (!id) { this.showToast('Guarda el agente primero','error'); return; }
+      if (!id) { this.showToast(this.t('agents.saveFirst'), 'error'); return; }
       this.agentForm.inspecting = true;
       try {
         const r = await this.api('POST', `/api/agents/${id}/inspect/`);
         if (r.ok) {
           Object.assign(this.agentForm.data, r.data);
           await this.loadAgents();
-          this.showToast(`Catálogo actualizado: ${r.data.gis_layers_count} capas`);
+          this.showToast(this.t('catalog.updated', { count: r.data.gis_layers_count }));
         } else {
-          this.showToast(r.data?.error || 'Error al inspeccionar', 'error');
+          this.showToast(r.data?.error || this.t('catalog.inspectError'), 'error');
         }
       } finally { this.agentForm.inspecting = false; }
     },
     async deleteAgent(agent) {
-      if (!confirm(`¿Eliminar agente "${agent.name}"?`)) return;
+      if (!confirm(this.t('agents.confirmDelete', { name: agent.name }))) return;
       const r = await this.api('DELETE', `/api/agents/${agent.id}/`);
-      if (r.ok || r.status===204) { await this.loadAgents(); this.showToast('Agente eliminado'); }
-      else this.showToast('Error al eliminar','error');
+      if (r.ok || r.status===204) { await this.loadAgents(); this.showToast(this.t('agents.deleted')); }
+      else this.showToast(this.t('agents.deleteError'), 'error');
     },
 
     // ── TOOLS ────────────────────────────────────────────
@@ -732,7 +748,7 @@ export function app() {
         // se estaba mostrando), el lienzo se queda en 400x300.
         this.mapInstance.resize();
         this.mapInstance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-        this.mapInstance.addControl(new BasemapSwitcherControl(), 'top-right');
+        this.mapInstance.addControl(new BasemapSwitcherControl(this.lang), 'top-right');
         this._registerMapHandlers(this.mapInstance);
         this.onMapAgentChange();
 
@@ -795,8 +811,8 @@ export function app() {
           geojson.type==='Feature' ? [geojson] : [{type:'Feature',geometry:geojson,properties:{}}];
         this.addFeaturesToMapTarget(features, 'map');
         this.mapGeoJsonInput = '';
-        this.showToast(`${features.length} features añadidas`);
-      } catch(e) { this.mapError = `JSON inválido: ${e.message}`; }
+        this.showToast(this.t('map.featuresAdded', { count: features.length }));
+      } catch(e) { this.mapError = this.t('map.invalidJson', { detail: e.message }); }
     },
 
     fitMapToFeatures() {
@@ -823,7 +839,7 @@ export function app() {
     },
 
     // ── HELPERS ──────────────────────────────────────────
-    formatDate(d) { if(!d)return''; return new Date(d).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}); },
+    formatDate(d) { if(!d)return''; return new Date(d).toLocaleString(this.lang,{dateStyle:'short',timeStyle:'short'}); },
     statusClass(s) {
       return ({pending:'bg-slate-700 text-slate-300',running:'bg-blue-900 text-blue-300',
                completed:'bg-green-900 text-green-300',failed:'bg-red-900 text-red-300'})[s]||'bg-slate-700 text-slate-300';

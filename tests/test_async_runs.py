@@ -195,3 +195,71 @@ class ClaimAndProgressTests(TestCase):
         other.force_authenticate(get_user_model().objects.create_user(username="async-intruso"))
         self.assertEqual(other.get(f"/api/runs/{run.pk}/progress/").status_code, 404)
         self.assertEqual(other.post(f"/api/runs/{run.pk}/execute/?async=true").status_code, 404)
+
+
+@override_settings(AGENTS_RUN_EXECUTOR="worker")
+class WorkerQueueTests(TransactionTestCase):
+    def setUp(self):
+        _setup(self)
+
+    def test_async_execute_enqueues_instead_of_starting_a_thread(self):
+        run = _new_run(self)
+        response = self.client_api.post(f"/api/runs/{run.pk}/execute/?async=true")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json()["status"], "queued")
+        run.refresh_from_db()
+        self.assertIsNotNone(run.enqueued_at)
+        self.assertEqual(background.active_background_runs(), 0)
+
+    def test_queue_is_fifo_and_each_run_is_claimed_once(self):
+        first, second = _new_run(self), _new_run(self)
+        not_enqueued = _new_run(self)
+        self.assertEqual(background.enqueue_run(first), background.QUEUED)
+        self.assertEqual(background.enqueue_run(second), background.QUEUED)
+
+        self.assertEqual(background.claim_next_queued_run().pk, first.pk)
+        self.assertEqual(background.enqueue_run(first), background.ALREADY_RUNNING)
+        self.assertEqual(background.claim_next_queued_run().pk, second.pk)
+        self.assertIsNone(background.claim_next_queued_run())
+        not_enqueued.refresh_from_db()
+        self.assertEqual(not_enqueued.status, "queued")
+
+    @override_settings(AGENTS_RUN_STALE_AFTER_S=60)
+    def test_stale_running_run_is_picked_up_again(self):
+        run = _new_run(self)
+        background.enqueue_run(run)
+        background.claim_next_queued_run()
+        self.assertIsNone(background.claim_next_queued_run())
+        Run.objects.filter(pk=run.pk).update(started_at=timezone.now() - timedelta(seconds=120))
+        self.assertEqual(background.claim_next_queued_run().pk, run.pk)
+
+    @patch("agents_core.runner.synthesize_run", return_value={"final_text": "hecho"})
+    @patch("agents_core.runner.invoke_tool")
+    @patch("agents_core.runner.plan_run", return_value=PLAN)
+    def test_worker_command_drains_the_queue(self, _plan, mock_invoke, _synth):
+        from io import StringIO
+        from django.core.management import call_command
+
+        mock_invoke.return_value = (SimpleNamespace(ok=True, data={"items": []}, error=""), 1)
+        runs = [_new_run(self) for _ in range(3)]
+        for run in runs:
+            background.enqueue_run(run)
+
+        call_command("run_worker", "--once", "--concurrency", "2", stdout=StringIO())
+
+        for run in runs:
+            run.refresh_from_db()
+            self.assertEqual(run.status, "succeeded", run.error)
+            self.assertEqual(run.final_text, "hecho")
+
+    @patch("agents_core.runner.execute_run", side_effect=RuntimeError("boom"))
+    def test_worker_marks_unexpected_errors_as_failed(self, _execute):
+        from io import StringIO
+        from django.core.management import call_command
+
+        run = _new_run(self)
+        background.enqueue_run(run)
+        call_command("run_worker", "--once", "--concurrency", "1", stdout=StringIO())
+        run.refresh_from_db()
+        self.assertEqual(run.status, "failed")
+        self.assertIn("boom", run.error)

@@ -21,28 +21,28 @@ from agents_gis.service import (
 class SpatialWithinDistanceTool(BaseTool):
     name = "spatial.within_distance"
     description = (
-        "Devuelve los features de source_layer que se encuentran a menos de distance_m metros "
-        "de al menos un feature de reference_layer (ST_DWithin en EPSG:3857). "
-        "Útil para encontrar elementos de una capa que están cerca de los de otra."
+        "Returns the features of source_layer that lie less than distance_m meters "
+        "from at least one feature of reference_layer (ST_DWithin in EPSG:3857). "
+        "Useful for finding features of one layer that are close to those of another."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "source_layer": {
                 "type": "string",
-                "description": "Capa cuyos features se evalúan.",
+                "description": "Layer whose features are evaluated.",
             },
             "reference_layer": {
                 "type": "string",
-                "description": "Capa de referencia. Se comprueba si cada feature de source está cerca de alguno de esta capa.",
+                "description": "Reference layer. Checks whether each source feature is close to any feature of this layer.",
             },
             "distance_m": {
                 "type": "number",
-                "description": "Distancia máxima en metros.",
+                "description": "Maximum distance in meters.",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial sobre source_layer (WGS84).",
+                "description": "Spatial filter on source_layer (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -51,19 +51,19 @@ class SpatialWithinDistanceTool(BaseTool):
             },
             "source_filters": {
                 "type": "object",
-                "description": "Filtros de atributo sobre source_layer.",
+                "description": "Attribute filters on source_layer.",
             },
             "reference_filters": {
                 "type": "object",
-                "description": "Filtros de atributo sobre reference_layer.",
+                "description": "Attribute filters on reference_layer.",
             },
             "include_min_distance": {
                 "type": "boolean",
-                "description": "Si true, incluye la distancia mínima al vecino más cercano de reference_layer.",
+                "description": "If true, includes the minimum distance to the nearest neighbor in reference_layer.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de features a devolver (1-500, defecto 100).",
+                "description": "Maximum number of features to return (1-500, default 100).",
             },
         },
         "required": ["source_layer", "reference_layer", "distance_m"],
@@ -195,12 +195,10 @@ class SpatialWithinDistanceTool(BaseTool):
             LIMIT %s
         """
 
-        # Parámetros: primero source WHERE, luego ref params para min_dist (si aplica),
-        # luego ref params para EXISTS, luego distance y limit
-        if include_min_dist:
-            all_params = params + ref_params + ref_params + [distance_m, limit]
-        else:
-            all_params = params + ref_params + [distance_m, limit]
+        # Orden de la SQL: subconsulta min_dist del SELECT (si aplica) → WHERE fuente
+        # → EXISTS (filtros referencia, distancia) → LIMIT
+        min_dist_params = ref_params if include_min_dist else []
+        all_params = min_dist_params + params + ref_params + [distance_m, limit]
 
         with get_gis_connection(src, ref).cursor() as cur:
             cur.execute(sql, all_params)

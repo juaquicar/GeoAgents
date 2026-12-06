@@ -54,7 +54,7 @@ def _build_highlights(summary_data: dict) -> list[str]:
 @register_tool
 class SpatialContextPackTool(BaseTool):
     name = "spatial.context_pack"
-    description = "Construye un paquete de contexto espacial compacto listo para análisis por LLM."
+    description = "Builds a compact spatial context pack ready for LLM analysis."
     input_schema = {
         "type": "object",
         "properties": {

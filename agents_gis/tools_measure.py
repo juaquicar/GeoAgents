@@ -21,27 +21,27 @@ from agents_gis.service import (
 class SpatialMeasureTool(BaseTool):
     name = "spatial.measure"
     description = (
-        "Calcula métricas geométricas (longitud, área, perímetro) de los features de una capa. "
-        "Devuelve totales y estadísticas (min/max/avg) por feature o agrupadas por campo. "
-        "Las medidas se calculan en metros/m² usando ST_Length/ST_Area sobre geografía (EPSG:4326)."
+        "Computes geometric metrics (length, area, perimeter) of the features of a layer. "
+        "Returns totals and statistics (min/max/avg) per feature or grouped by a field. "
+        "Measures are computed in meters/m² using ST_Length/ST_Area on geography (EPSG:4326)."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa (de gis_layers_catalog).",
+                "description": "Layer name (from gis_layers_catalog).",
             },
             "group_by": {
                 "type": "string",
                 "description": (
-                    "Campo por el que agrupar las métricas (debe estar en filter_fields). "
-                    "Si se omite, devuelve totales de toda la capa."
+                    "Field to group the metrics by (must be in filter_fields). "
+                    "If omitted, returns totals for the whole layer."
                 ),
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -50,11 +50,11 @@ class SpatialMeasureTool(BaseTool):
             },
             "filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales {campo: valor}.",
+                "description": "Optional attribute filters {field: value}.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de grupos a devolver cuando se usa group_by (1-200, defecto 50).",
+                "description": "Maximum number of groups to return when group_by is used (1-200, default 50).",
             },
         },
         "required": ["layer"],

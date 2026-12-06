@@ -21,20 +21,20 @@ from agents_gis.service import (
 class SpatialVoronoiTool(BaseTool):
     name = "spatial.voronoi"
     description = (
-        "Genera polígonos de Voronoi (ST_VoronoiPolygons) a partir de una capa de puntos. "
-        "Cada polígono cubre el área más cercana a su punto origen. "
-        "Devuelve cada polígono con su área en m² y los atributos del punto origen."
+        "Generates Voronoi polygons (ST_VoronoiPolygons) from a point layer. "
+        "Each polygon covers the area closest to its origin point. "
+        "Returns each polygon with its area in m² and the attributes of the origin point."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa de puntos (de gis_layers_catalog).",
+                "description": "Name of the point layer (from gis_layers_catalog).",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84). Recorta los polígonos resultantes.",
+                "description": "Optional spatial filter (WGS84). Clips the resulting polygons.",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -43,15 +43,15 @@ class SpatialVoronoiTool(BaseTool):
             },
             "filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales {campo: valor}.",
+                "description": "Optional attribute filters {field: value}.",
             },
             "include_geom": {
                 "type": "boolean",
-                "description": "Si true, incluye la geometría GeoJSON de cada polígono Voronoi.",
+                "description": "If true, includes the GeoJSON geometry of each Voronoi polygon.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de polígonos a devolver (1-500, defecto 200).",
+                "description": "Maximum number of polygons to return (1-500, default 200).",
             },
         },
         "required": ["layer"],

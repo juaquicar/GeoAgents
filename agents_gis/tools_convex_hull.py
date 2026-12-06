@@ -20,20 +20,20 @@ from agents_gis.service import (
 class SpatialConvexHullTool(BaseTool):
     name = "spatial.convex_hull"
     description = (
-        "Calcula la envolvente convexa (ST_ConvexHull) de todos los features de una capa "
-        "o de un subconjunto filtrado. Devuelve el polígono GeoJSON resultante, su área en m², "
-        "el número de features incluidos y el centroide."
+        "Computes the convex hull (ST_ConvexHull) of all the features of a layer "
+        "or of a filtered subset. Returns the resulting GeoJSON polygon, its area in m², "
+        "the number of features included and the centroid."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa (de gis_layers_catalog).",
+                "description": "Layer name (from gis_layers_catalog).",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -42,11 +42,11 @@ class SpatialConvexHullTool(BaseTool):
             },
             "filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales {campo: valor}.",
+                "description": "Optional attribute filters {field: value}.",
             },
             "include_geom": {
                 "type": "boolean",
-                "description": "Si true, incluye la geometría GeoJSON del hull.",
+                "description": "If true, includes the GeoJSON geometry of the hull.",
             },
         },
         "required": ["layer"],

@@ -23,25 +23,25 @@ _ALLOWED_FUNCS = {"sum", "avg", "min", "max"}
 class SpatialDissolveTool(BaseTool):
     name = "spatial.dissolve"
     description = (
-        "Fusiona (disuelve) geometrías de una capa agrupando por un campo, usando ST_Union. "
-        "Devuelve una feature por valor único del campo con la geometría fusionada y métricas "
-        "(recuento de features originales, área total). Ideal para agregar geometrías por "
-        "categoría, propietario, tipo u otro atributo clasificador."
+        "Merges (dissolves) geometries of a layer grouped by a field, using ST_Union. "
+        "Returns one feature per unique value of the field with the merged geometry and metrics "
+        "(count of original features, total area). Ideal for aggregating geometries by "
+        "category, owner, type or any other classifying attribute."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa (de gis_layers_catalog).",
+                "description": "Layer name (from gis_layers_catalog).",
             },
             "dissolve_field": {
                 "type": "string",
-                "description": "Campo por el que agrupar y fusionar geometrías (debe estar en filter_fields).",
+                "description": "Field to group and merge geometries by (must be in filter_fields).",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"},
                     "south": {"type": "number"},
@@ -52,13 +52,13 @@ class SpatialDissolveTool(BaseTool):
             },
             "filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales. Mismo formato que spatial.query_layer.",
+                "description": "Optional attribute filters. Same format as spatial.query_layer.",
             },
             "aggs": {
                 "type": "array",
                 "description": (
-                    "Agregaciones adicionales sobre campos numéricos. "
-                    'Cada entrada: {"field": "campo", "func": "sum|avg|min|max", "alias": "nombre_resultado"}.'
+                    "Additional aggregations on numeric fields. "
+                    'Each entry: {"field": "field_name", "func": "sum|avg|min|max", "alias": "result_name"}.'
                 ),
                 "items": {
                     "type": "object",
@@ -72,11 +72,11 @@ class SpatialDissolveTool(BaseTool):
             },
             "include_geom": {
                 "type": "boolean",
-                "description": "Si true, incluye la geometría GeoJSON fusionada en cada grupo.",
+                "description": "If true, includes the merged GeoJSON geometry in each group.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo número de grupos a devolver (1-200, defecto 50).",
+                "description": "Maximum number of groups to return (1-200, default 50).",
             },
         },
         "required": ["layer", "dissolve_field"],

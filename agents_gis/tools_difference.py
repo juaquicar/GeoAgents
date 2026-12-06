@@ -21,32 +21,32 @@ from agents_gis.service import (
 class SpatialDifferenceTool(BaseTool):
     name = "spatial.difference"
     description = (
-        "Calcula la diferencia geométrica: geometría de un feature de source_layer "
-        "menos la unión de las geometrías de subtract_layer que lo intersectan. "
-        "Devuelve la geometría residual con su área. Ideal para calcular 'área libre' "
-        "o zonas no cubiertas por otra capa."
+        "Computes the geometric difference: the geometry of a source_layer feature "
+        "minus the union of the subtract_layer geometries that intersect it. "
+        "Returns the remaining geometry with its area. Ideal for computing 'free area' "
+        "or zones not covered by another layer."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "source_layer": {
                 "type": "string",
-                "description": "Capa que contiene el feature base.",
+                "description": "Layer that contains the base feature.",
             },
             "source_id": {
-                "description": "ID del feature de source_layer del que se calcula la diferencia.",
+                "description": "ID of the source_layer feature the difference is computed from.",
             },
             "subtract_layer": {
                 "type": "string",
-                "description": "Capa cuyas geometrías se restan.",
+                "description": "Layer whose geometries are subtracted.",
             },
             "subtract_filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales sobre subtract_layer.",
+                "description": "Optional attribute filters on subtract_layer.",
             },
             "include_geom": {
                 "type": "boolean",
-                "description": "Si true, incluye la geometría residual (GeoJSON). Defecto true.",
+                "description": "If true, includes the remaining geometry (GeoJSON). Default true.",
             },
         },
         "required": ["source_layer", "source_id", "subtract_layer"],
@@ -77,14 +77,16 @@ class SpatialDifferenceTool(BaseTool):
         src_geom_col = src.get("geom_col", "the_geom")
         src_fields = src.get("fields", [])
         src_srid = get_layer_srid(src)
-        src_4326 = geom_to_4326(quote_col(src_geom_col), src_srid)
+        # Con alias: ambas capas suelen compartir el nombre de la columna de geometría
+        src_4326 = geom_to_4326(f"a.{quote_col(src_geom_col)}", src_srid)
 
         sub_geom_col = sub.get("geom_col", "the_geom")
         sub_srid = get_layer_srid(sub)
         sub_g = f'b.{quote_col(sub_geom_col)}'
         sub_4326 = geom_to_4326(sub_g, sub_srid)
 
-        params: list = [source_id]
+        # Parámetros del JOIN (filtros subtract); van antes que el source_id del WHERE
+        params: list = []
 
         # Filtros subtract
         sub_where = [f"b.{quote_col(sub_geom_col)} IS NOT NULL"]
@@ -126,11 +128,8 @@ class SpatialDifferenceTool(BaseTool):
             GROUP BY a.{quote_col(src_id_col)}{', ' + src_fields_sql if src_fields_sql else ''}, a.{quote_col(src_geom_col)}
         """
 
-        # Reordenar params: source_id al final (WHERE)
-        params_reordered = params[1:] + [source_id]
-
         with get_gis_connection(src, sub).cursor() as cur:
-            cur.execute(sql, params_reordered)
+            cur.execute(sql, params + [source_id])
             rows = cur.fetchall()
             if not rows:
                 return ToolResult(ok=False, error=f"Feature not found: {src_name} id={source_id}")

@@ -10,7 +10,7 @@ from agents_gis.service import (
 @register_tool
 class SpatialNearbyTool(BaseTool):
     name = "spatial.nearby"
-    description = "Busca features cercanas a un punto (lon/lat) en una capa configurada, con radio en metros."
+    description = "Finds features near a point (lon/lat) in a configured layer, with a radius in meters."
     input_schema = {
         "type": "object",
         "properties": {

@@ -10,7 +10,7 @@ from agents_gis.service import (
 @register_tool
 class SpatialIntersectsTool(BaseTool):
     name = "spatial.intersects"
-    description = "Devuelve pares de features intersectadas entre dos capas configuradas dentro de un bbox."
+    description = "Returns pairs of intersecting features between two configured layers within a bbox."
     input_schema = {
         "type": "object",
         "properties": {
@@ -103,7 +103,7 @@ class SpatialIntersectsTool(BaseTool):
         s_envelope_sql = bbox_in_layer_srid(s_srid)
         t_envelope_sql = bbox_in_layer_srid(t_srid)
 
-        params_base = [west, south, east, north, west, south, east, north]
+        bbox_params = [west, south, east, north]
 
         source_where = [
             f"s.{qs_geom} IS NOT NULL",
@@ -204,17 +204,13 @@ class SpatialIntersectsTool(BaseTool):
             LIMIT %s OFFSET %s
         """
 
-        count_params = []
-        count_params.extend(params_base)
-        count_params.extend(source_filter_params)
-        count_params.extend(target_filter_params)
-
-        items_params = []
-        items_params.extend(geom_params)
-        items_params.extend(params_base)
-        items_params.extend(source_filter_params)
-        items_params.extend(target_filter_params)
-        items_params.extend([limit, offset])
+        # Orden de la SQL: WHERE source (bbox, filtros) → WHERE target (bbox, filtros)
+        where_params = (
+            bbox_params + source_filter_params
+            + bbox_params + target_filter_params
+        )
+        count_params = where_params
+        items_params = geom_params + where_params + [limit, offset]
 
         with get_gis_connection(source, target).cursor() as cur:
             cur.execute(count_sql, count_params)

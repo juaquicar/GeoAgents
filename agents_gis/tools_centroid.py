@@ -22,20 +22,20 @@ from agents_gis.service import (
 class SpatialCentroidTool(BaseTool):
     name = "spatial.centroid"
     description = (
-        "Extrae el centroide (punto representativo) de cada feature de una capa GIS. "
-        "Devuelve coordenadas lon/lat del centroide junto con los atributos del elemento. "
-        "Útil para obtener coordenadas de polígonos o líneas, o como entrada para análisis posteriores."
+        "Extracts the centroid (representative point) of each feature of a GIS layer. "
+        "Returns the lon/lat coordinates of the centroid together with the feature attributes. "
+        "Useful for getting coordinates of polygons or lines, or as input for later analysis."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa (de gis_layers_catalog).",
+                "description": "Layer name (from gis_layers_catalog).",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"},
                     "south": {"type": "number"},
@@ -46,15 +46,15 @@ class SpatialCentroidTool(BaseTool):
             },
             "filters": {
                 "type": "object",
-                "description": "Filtros de atributo opcionales. Mismo formato que spatial.query_layer.",
+                "description": "Optional attribute filters. Same format as spatial.query_layer.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de elementos a devolver (1-500, defecto 100).",
+                "description": "Maximum number of features to return (1-500, default 100).",
             },
             "offset": {
                 "type": "integer",
-                "description": "Desplazamiento para paginación.",
+                "description": "Offset for pagination.",
             },
         },
         "required": ["layer"],

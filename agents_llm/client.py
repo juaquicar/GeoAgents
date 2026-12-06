@@ -1,6 +1,7 @@
 import json
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
@@ -18,11 +19,77 @@ def _coerce_float(value: Any, default: float) -> float:
         return default
 
 
+# ── Proveedores ────────────────────────────────────────────────────────────
+# `AGENTS_LLM_PROVIDER` elige el proveedor. OpenAI, OpenCode Go y cualquier
+# servicio compatible hablan la API de chat completions con el SDK de OpenAI
+# (cambia la URL base y la clave). Anthropic usa su SDK y la Messages API.
+
+OPENAI = "openai"
+ANTHROPIC = "anthropic"
+OPENCODE_GO = "opencode-go"
+OPENAI_COMPATIBLE = "openai-compatible"
+
+_PROVIDERS = {
+    OPENAI: {
+        "key_setting": "OPENAI_API_KEY",
+        "base_url": None,
+        "default_model": "gpt-4o-mini",
+    },
+    ANTHROPIC: {
+        "key_setting": "ANTHROPIC_API_KEY",
+        "base_url": None,
+        "default_model": "claude-opus-5-5",
+    },
+    OPENCODE_GO: {
+        "key_setting": "OPENCODE_API_KEY",
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
+        "default_model": "glm-5.4",
+    },
+    OPENAI_COMPATIBLE: {
+        "key_setting": "AGENTS_LLM_API_KEY",
+        "base_url": None,
+        "default_model": "",
+    },
+}
+
+_USER_AGENT = "geoagents/0.1"
+# OpenCode Go pide un identificador de sesión estable para enrutar y cachear.
+_SESSION_ID = uuid.uuid4().hex
+
+
+def llm_provider() -> str:
+    provider = (getattr(settings, "AGENTS_LLM_PROVIDER", "") or OPENAI).strip().lower()
+    if provider not in _PROVIDERS:
+        raise RuntimeError(
+            f"Unknown AGENTS_LLM_PROVIDER '{provider}'. Use one of: {', '.join(_PROVIDERS)}"
+        )
+    return provider
+
+
+def default_model() -> str:
+    model = getattr(settings, "AGENTS_DEFAULT_LLM_MODEL", "") or ""
+    if not model:
+        model = _PROVIDERS[llm_provider()]["default_model"]
+    if not model:
+        raise RuntimeError("AGENTS_DEFAULT_LLM_MODEL not configured")
+    return model
+
+
 def _api_key() -> str:
-    key = getattr(settings, "OPENAI_API_KEY", "") or ""
+    provider = llm_provider()
+    key_setting = _PROVIDERS[provider]["key_setting"]
+    key = getattr(settings, "AGENTS_LLM_API_KEY", "") or getattr(settings, key_setting, "") or ""
     if not key:
-        raise RuntimeError("OPENAI_API_KEY not configured")
+        raise RuntimeError(f"{key_setting} not configured")
     return key
+
+
+def _base_url() -> Optional[str]:
+    provider = llm_provider()
+    url = getattr(settings, "AGENTS_LLM_BASE_URL", "") or _PROVIDERS[provider]["base_url"]
+    if provider == OPENAI_COMPATIBLE and not url:
+        raise RuntimeError("AGENTS_LLM_BASE_URL not configured")
+    return url or None
 
 
 # ── Cliente compartido ─────────────────────────────────────────────────────
@@ -30,25 +97,57 @@ def _api_key() -> str:
 # handshake TLS en cada llamada). Se recrea solo si cambia la configuración.
 
 _client_lock = threading.Lock()
-_client: Optional[OpenAI] = None
+_client: Any = None
 _client_cfg: Optional[tuple] = None
 
 
-def get_openai_client() -> OpenAI:
-    global _client, _client_cfg
-    cfg = (
+def _client_config() -> tuple:
+    return (
+        llm_provider(),
         _api_key(),
+        _base_url(),
         _coerce_float(getattr(settings, "AGENTS_OPENAI_TIMEOUT_SECONDS", None), 60.0),
         int(getattr(settings, "AGENTS_OPENAI_MAX_RETRIES", 2) or 0),
     )
+
+
+def _build_client(cfg: tuple):
+    provider, api_key, base_url, timeout, max_retries = cfg
+    kwargs: Dict[str, Any] = {"api_key": api_key, "timeout": timeout, "max_retries": max_retries}
+    if base_url:
+        kwargs["base_url"] = base_url
+    if provider == ANTHROPIC:
+        try:
+            import anthropic
+        except ImportError as exc:
+            raise RuntimeError(
+                "AGENTS_LLM_PROVIDER=anthropic needs the 'anthropic' package"
+            ) from exc
+        return anthropic.Anthropic(**kwargs)
+    if provider == OPENCODE_GO:
+        kwargs["default_headers"] = {
+            "User-Agent": _USER_AGENT,
+            "x-opencode-session": _SESSION_ID,
+        }
+    return OpenAI(**kwargs)
+
+
+def get_llm_client():
+    """Cliente del proveedor configurado (OpenAI o Anthropic)."""
+    global _client, _client_cfg
+    cfg = _client_config()
     with _client_lock:
         if _client is None or _client_cfg != cfg:
-            _client = OpenAI(api_key=cfg[0], timeout=cfg[1], max_retries=cfg[2])
+            _client = _build_client(cfg)
             _client_cfg = cfg
         return _client
 
 
-def get_openai_client_with_timeout(timeout: float) -> OpenAI:
+def get_openai_client():
+    return get_llm_client()
+
+
+def get_openai_client_with_timeout(timeout: float):
     # with_options comparte el pool de conexiones del cliente base.
     return get_openai_client().with_options(timeout=timeout)
 
@@ -74,23 +173,37 @@ def collect_llm_usage():
         _usage_sink.reset(token)
 
 
+def _usage_int(obj, attr) -> int:
+    value = getattr(obj, attr, None) if obj is not None else None
+    return int(value) if isinstance(value, (int, float)) else 0
+
+
 def _record_usage(response, model: str, latency_ms: int) -> None:
     sink = _usage_sink.get()
     if sink is None:
         return
     usage = getattr(response, "usage", None)
-    details = getattr(usage, "prompt_tokens_details", None)
-
-    def _int(obj, attr):
-        value = getattr(obj, attr, None) if obj is not None else None
-        return int(value) if isinstance(value, (int, float)) else 0
+    if isinstance(getattr(usage, "input_tokens", None), (int, float)):
+        # Anthropic: input_tokens no incluye lo leído ni lo escrito en caché.
+        cached = _usage_int(usage, "cache_read_input_tokens")
+        prompt = (
+            _usage_int(usage, "input_tokens")
+            + cached
+            + _usage_int(usage, "cache_creation_input_tokens")
+        )
+        completion = _usage_int(usage, "output_tokens")
+    else:
+        details = getattr(usage, "prompt_tokens_details", None)
+        prompt = _usage_int(usage, "prompt_tokens")
+        completion = _usage_int(usage, "completion_tokens")
+        cached = _usage_int(details, "cached_tokens")
 
     sink.append(
         {
             "model": model,
-            "prompt_tokens": _int(usage, "prompt_tokens"),
-            "completion_tokens": _int(usage, "completion_tokens"),
-            "cached_tokens": _int(details, "cached_tokens"),
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "cached_tokens": cached,
             "latency_ms": latency_ms,
         }
     )
@@ -131,8 +244,8 @@ def _uses_json_schema(kwargs: dict) -> bool:
     return (kwargs.get("response_format") or {}).get("type") == "json_schema"
 
 
-def _chat(*, client: OpenAI, model: Optional[str], **kwargs):
-    model = model or getattr(settings, "AGENTS_DEFAULT_LLM_MODEL", "gpt-4o-mini")
+def _chat(*, client, model: Optional[str], **kwargs):
+    model = model or default_model()
     if model in _no_temperature_models:
         kwargs.pop("temperature", None)
     if model in _no_json_schema_models and _uses_json_schema(kwargs):
@@ -157,6 +270,81 @@ def _chat(*, client: OpenAI, model: Optional[str], **kwargs):
     return response
 
 
+# ── Anthropic (Messages API) ───────────────────────────────────────────────
+
+_ANTHROPIC_MAX_TOKENS = 16000
+_JSON_ONLY = "\n\nReturn only the JSON object, with no text before or after it."
+
+
+def _anthropic_text(
+    *,
+    client,
+    model: Optional[str],
+    system_prompt: str,
+    user_prompt: str,
+    json_schema: Optional[Dict[str, Any]] = None,
+) -> str:
+    """
+    Llamada a Claude. No se envía `temperature`: los modelos actuales la
+    rechazan. `json_schema` solo se pasa con esquemas cerrados, que es lo que
+    admite `output_config.format`.
+    """
+    import anthropic
+
+    model = model or default_model()
+    kwargs: Dict[str, Any] = {
+        "model": model,
+        "max_tokens": _ANTHROPIC_MAX_TOKENS,
+        # El prompt de sistema es estable entre llamadas: se cachea.
+        "system": [
+            {"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}
+        ],
+        "messages": [{"role": "user", "content": user_prompt}],
+    }
+    output_config: Dict[str, Any] = {}
+    effort = getattr(settings, "AGENTS_LLM_EFFORT", "") or ""
+    if effort:
+        output_config["effort"] = effort
+    if json_schema and model not in _no_json_schema_models:
+        output_config["format"] = {"type": "json_schema", "schema": json_schema}
+    if output_config:
+        kwargs["output_config"] = output_config
+
+    started = time.perf_counter()
+    try:
+        response = client.messages.create(**kwargs)
+    except anthropic.BadRequestError as exc:
+        text = str(exc).lower()
+        if "format" not in output_config or not ("output_config" in text or "schema" in text):
+            raise
+        _no_json_schema_models.add(model)
+        output_config.pop("format")
+        if output_config:
+            kwargs["output_config"] = output_config
+        else:
+            kwargs.pop("output_config")
+        response = client.messages.create(**kwargs)
+    _record_usage(response, model, int((time.perf_counter() - started) * 1000))
+
+    if response.stop_reason == "refusal":
+        raise RuntimeError("The model declined to answer this request")
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError("The model response was cut off by max_tokens")
+    return "".join(block.text for block in response.content if block.type == "text")
+
+
+def _parse_json(text: str) -> Dict[str, Any]:
+    """JSON de una respuesta de texto, tolerando vallas de código y texto alrededor."""
+    text = (text or "").strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        return json.loads(text[start : end + 1])
+
+
 def chat_completion_json(
     *,
     system_prompt: str,
@@ -179,6 +367,21 @@ def chat_completion_json(
         client = get_openai_client_with_timeout(timeout)
     else:
         client = get_openai_client()
+    structured = bool(json_schema) and getattr(settings, "AGENTS_LLM_STRUCTURED_OUTPUTS", True)
+
+    if llm_provider() == ANTHROPIC:
+        # Claude solo acepta esquemas cerrados; con uno abierto (el del plan,
+        # cuyos args dependen de la tool) se pide JSON por instrucción.
+        use_schema = structured and strict
+        return _parse_json(
+            _anthropic_text(
+                client=client,
+                model=model,
+                system_prompt=system_prompt if use_schema else system_prompt + _JSON_ONLY,
+                user_prompt=user_prompt,
+                json_schema=json_schema if use_schema else None,
+            )
+        )
 
     response = _chat(
         client=client,
@@ -189,7 +392,7 @@ def chat_completion_json(
                 "type": "json_schema",
                 "json_schema": {"name": schema_name, "schema": json_schema, "strict": strict},
             }
-            if json_schema and getattr(settings, "AGENTS_LLM_STRUCTURED_OUTPUTS", True)
+            if structured
             else _JSON_OBJECT
         ),
         messages=[
@@ -198,8 +401,7 @@ def chat_completion_json(
         ],
     )
 
-    content = response.choices[0].message.content or "{}"
-    return json.loads(content)
+    return _parse_json(response.choices[0].message.content or "{}")
 
 
 def chat_completion_text(
@@ -209,6 +411,14 @@ def chat_completion_text(
     model: Optional[str] = None,
     temperature: float = 0.2,
 ) -> str:
+    if llm_provider() == ANTHROPIC:
+        return _anthropic_text(
+            client=get_openai_client(),
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+
     response = _chat(
         client=get_openai_client(),
         model=model,

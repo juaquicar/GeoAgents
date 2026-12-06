@@ -21,34 +21,34 @@ from agents_gis.service import (
 class SpatialJoinTool(BaseTool):
     name = "spatial.spatial_join"
     description = (
-        "Adjunta atributos de join_layer a cada feature de source_layer según relación espacial. "
-        "Modo 'contains': busca qué feature de join_layer contiene a cada source. "
-        "Modo 'nearest': busca el feature de join_layer más cercano a cada source."
+        "Attaches attributes of join_layer to each feature of source_layer based on a spatial relationship. "
+        "Mode 'contains': finds which join_layer feature contains each source feature. "
+        "Mode 'nearest': finds the join_layer feature nearest to each source feature."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "source_layer": {
                 "type": "string",
-                "description": "Capa de features a enriquecer.",
+                "description": "Layer of features to enrich.",
             },
             "join_layer": {
                 "type": "string",
-                "description": "Capa de la que se toman los atributos.",
+                "description": "Layer the attributes are taken from.",
             },
             "join_type": {
                 "type": "string",
                 "enum": ["contains", "nearest"],
-                "description": "'contains': el feature source debe estar dentro de un feature join. 'nearest': se une al más cercano.",
+                "description": "'contains': the source feature must be within a join feature. 'nearest': it is joined to the nearest one.",
             },
             "join_fields": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Campos de join_layer a adjuntar. Deben estar en filter_fields de join_layer.",
+                "description": "Fields of join_layer to attach. Must be in the filter_fields of join_layer.",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial sobre source_layer (WGS84).",
+                "description": "Spatial filter on source_layer (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -58,7 +58,7 @@ class SpatialJoinTool(BaseTool):
             "source_filters": {"type": "object"},
             "limit": {
                 "type": "integer",
-                "description": "Máximo de features source a devolver (1-200, defecto 50).",
+                "description": "Maximum number of source features to return (1-200, default 50).",
             },
         },
         "required": ["source_layer", "join_layer", "join_fields"],
@@ -152,10 +152,9 @@ class SpatialJoinTool(BaseTool):
                 LIMIT %s
             """
         else:
-            # nearest: LATERAL con operador <-> (geometry, no geography)
-            join_fields_lateral = ", ".join(
-                f"{quote_col(f)} AS {quote_col('join_' + f)}" for f in join_fields
-            )
+            # nearest: LATERAL con operador <-> (geometry, no geography).
+            # Sin alias aquí: el SELECT externo referencia j.<campo> y ya renombra a join_<campo>.
+            join_fields_lateral = ", ".join(quote_col(f) for f in join_fields)
             sql = f"""
                 SELECT {src_select_sql}, {centroid_sql}, {join_select_sql},
                        ST_Distance({src_4326}::geography, {join_4326}::geography)::float AS join_distance_m

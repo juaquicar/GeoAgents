@@ -24,27 +24,27 @@ from agents_gis.service import (
 class SpatialTopologyCheckTool(BaseTool):
     name = "spatial.topology_check"
     description = (
-        "Detecta problemas topológicos en una capa: geometrías inválidas (ST_IsValid), "
-        "geometrías vacías (ST_IsEmpty), y solapamientos entre features (ST_Overlaps). "
-        "Devuelve un resumen con recuentos y la lista de features problemáticos."
+        "Detects topology problems in a layer: invalid geometries (ST_IsValid), "
+        "empty geometries (ST_IsEmpty), and overlaps between features (ST_Overlaps). "
+        "Returns a summary with counts and the list of problematic features."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa (de gis_layers_catalog).",
+                "description": "Layer name (from gis_layers_catalog).",
             },
             "check_overlaps": {
                 "type": "boolean",
                 "description": (
-                    "Si true, detecta también solapamientos entre features de la misma capa. "
-                    "Puede ser lento en capas grandes. Defecto false."
+                    "If true, also detects overlaps between features of the same layer. "
+                    "Can be slow on large layers. Default false."
                 ),
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -53,7 +53,7 @@ class SpatialTopologyCheckTool(BaseTool):
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de features con errores a devolver (1-200, defecto 50).",
+                "description": "Maximum number of features with errors to return (1-200, default 50).",
             },
         },
         "required": ["layer"],

@@ -11,8 +11,8 @@ from agents_gis.service import (
 class SpatialQueryLayerTool(BaseTool):
     name = "spatial.query_layer"
     description = (
-        "Consulta una capa concreta (AGENTS_GIS_LAYERS) con filtros de atributo y/o bbox espacial. "
-        "bbox es opcional: omítelo cuando busques por id o atributo sin restricción espacial."
+        "Queries a specific layer (AGENTS_GIS_LAYERS) with attribute filters and/or a spatial bbox. "
+        "bbox is optional: omit it when searching by id or attribute with no spatial restriction."
     )
     input_schema = {
         "type": "object",

@@ -24,10 +24,10 @@ from agents_gis.service import (
 class SpatialClusterDbscanTool(BaseTool):
     name = "spatial.cluster_dbscan"
     description = (
-        "Agrupa features de una capa con DBSCAN (ST_ClusterDBSCAN). "
-        "Descubre automáticamente el número de clusters según la densidad espacial. "
-        "cluster_id = -1 indica outlier (ruido). "
-        "Devuelve los features con su cluster_id y un resumen por cluster."
+        "Clusters features of a layer with DBSCAN (ST_ClusterDBSCAN). "
+        "Automatically discovers the number of clusters from the spatial density. "
+        "cluster_id = -1 means outlier (noise). "
+        "Returns the features with their cluster_id and a per-cluster summary."
     )
     input_schema = {
         "type": "object",
@@ -35,15 +35,15 @@ class SpatialClusterDbscanTool(BaseTool):
             "layer": {"type": "string"},
             "eps_m": {
                 "type": "number",
-                "description": "Radio de vecindad en metros. Features a menos de eps_m forman un cluster.",
+                "description": "Neighborhood radius in meters. Features closer than eps_m form a cluster.",
             },
             "min_points": {
                 "type": "integer",
-                "description": "Mínimo de features para que una zona se considere cluster (no ruido). Defecto 3.",
+                "description": "Minimum number of features for an area to count as a cluster (not noise). Default 3.",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -53,7 +53,7 @@ class SpatialClusterDbscanTool(BaseTool):
             "filters": {"type": "object"},
             "limit": {
                 "type": "integer",
-                "description": "Máximo de features individuales a devolver (1-500, defecto 200). El resumen por cluster siempre se devuelve completo.",
+                "description": "Maximum number of individual features to return (1-500, default 200). The per-cluster summary is always returned in full.",
             },
         },
         "required": ["layer", "eps_m"],

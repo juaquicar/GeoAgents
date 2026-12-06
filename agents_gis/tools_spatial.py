@@ -9,7 +9,7 @@ from agents_gis.service import (
 @register_tool
 class SpatialSummaryTool(BaseTool):
     name = "spatial.summary"
-    description = "Resumen espacial por capas (AGENTS_GIS_LAYERS) para un bbox en EPSG:4326."
+    description = "Spatial summary by layer (AGENTS_GIS_LAYERS) for a bbox in EPSG:4326."
     input_schema = {
         "type": "object",
         "properties": {

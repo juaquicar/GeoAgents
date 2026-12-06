@@ -34,11 +34,16 @@ class Command(BaseCommand):
             suite = load_suite(opts["cases"])
         except (OSError, ValueError) as exc:
             raise CommandError(f"No se pudo leer {opts['cases']}: {exc}")
-        if not getattr(settings, "OPENAI_API_KEY", ""):
-            raise CommandError("Falta OPENAI_API_KEY: la evaluación llama al LLM real.")
+        from agents_llm import client as llm_client
 
-        model = opts["model"] or settings.AGENTS_DEFAULT_LLM_MODEL
-        self.stdout.write(f"Modelo: {model} · casos: {opts['cases']}")
+        try:
+            llm_client.get_llm_client()
+            model = opts["model"] or llm_client.default_model()
+        except RuntimeError as exc:
+            raise CommandError(f"La evaluación llama al LLM real: {exc}")
+        self.stdout.write(
+            f"Proveedor: {llm_client.llm_provider()} · modelo: {model} · casos: {opts['cases']}"
+        )
 
         def show(result):
             mark = self.style.SUCCESS("PASA ") if result["passed"] else self.style.ERROR("FALLA")

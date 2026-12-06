@@ -301,6 +301,8 @@ POST /api/runs/
 
 The `session_id` field is optional. If omitted, the run is independent (no session history). If included, the planner will receive a condensed summary of the latest runs in the same session as additional context.
 
+`input_json.language` is optional too: a code (`"es"`, `"en"`) or a language name for the answer of this run. Without it the answer follows `AGENTS_RESPONSE_LANGUAGE`, which defaults to the language of the goal.
+
 ```json
 {
   "agent": 1,
@@ -694,7 +696,9 @@ If the run is already executing, it responds with `409`. A run that has been in 
 POST /api/runs/{id}/execute/?async=true
 ```
 
-Responds with `202` immediately, with the run in `running`, and executes it in a thread of the process. `{"async": true}` in the body also works. With `AGENTS_ASYNC_MAX_RUNS` (4) runs already in progress, it responds with `429`.
+Responds with `202` immediately and executes the run in the background. `{"async": true}` in the body also works.
+
+With `AGENTS_RUN_EXECUTOR=thread` (default) the run starts in a thread of the web process and the response shows it as `running`; with `AGENTS_ASYNC_MAX_RUNS` (4) runs already in progress, it responds with `429`. With `AGENTS_RUN_EXECUTOR=worker` the run is queued in the database (`status` `queued`, `enqueued_at` set) and executed by `python manage.py run_worker`; there is no `429` in this mode.
 
 Progress is polled with:
 

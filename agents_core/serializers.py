@@ -281,11 +281,13 @@ class RunSerializer(serializers.ModelSerializer):
             "created_at",
             "started_at",
             "ended_at",
+            "enqueued_at",
         ]
         read_only_fields = [
             "id",
             "user",
             "status",
+            "enqueued_at",
             "output_json",
             "final_text",
             "error",

@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 
 // El build se sirve desde Django en /static/ (ver STATICFILES_DIRS en
 // geoagents/settings.py). Los nombres de fichero son fijos para que el
 // directorio dist/ versionado no cambie de nombres en cada build.
 export default defineConfig(({ command }) => ({
+  plugins: [tailwindcss()],
   base: command === 'build' ? '/static/' : '/',
   build: {
     outDir: 'dist',

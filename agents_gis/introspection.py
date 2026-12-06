@@ -36,7 +36,7 @@ def export_gis_layers_catalog(*, compact_for_planner: bool = False, agent=None):
                 f"...{len(layer.get('filter_fields', [])) - _PLANNER_MAX_FIELDS}_more"
             ]
 
-        out.append(
+        entry = (
             {
                 "name": layer.get("name", ""),
                 "table": layer.get("table", ""),
@@ -52,6 +52,9 @@ def export_gis_layers_catalog(*, compact_for_planner: bool = False, agent=None):
                 "geom_types": layer.get("geom_types"),
             }
         )
+        if layer.get("field_values"):
+            entry["field_values"] = layer["field_values"]
+        out.append(entry)
     return out
 
 

@@ -23,31 +23,31 @@ _VALID_MODES = {"intersect", "union", "difference"}
 class SpatialOverlayTool(BaseTool):
     name = "spatial.overlay"
     description = (
-        "Superposición geométrica de dos capas de polígonos (ST_Intersection / ST_Union / ST_Difference). "
-        "intersect: devuelve los fragmentos comunes entre ambas capas. "
-        "union: combina todas las geometrías de ambas capas. "
-        "difference: devuelve la parte de la capa A no cubierta por la capa B. "
-        "Devuelve el área en m² del resultado y, opcionalmente, la geometría GeoJSON."
+        "Geometric overlay of two polygon layers (ST_Intersection / ST_Union / ST_Difference). "
+        "intersect: returns the fragments common to both layers. "
+        "union: combines all the geometries of both layers. "
+        "difference: returns the part of layer A not covered by layer B. "
+        "Returns the area in m² of the result and, optionally, the GeoJSON geometry."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer_a": {
                 "type": "string",
-                "description": "Capa base (de gis_layers_catalog).",
+                "description": "Base layer (from gis_layers_catalog).",
             },
             "layer_b": {
                 "type": "string",
-                "description": "Capa a superponer (de gis_layers_catalog).",
+                "description": "Layer to overlay (from gis_layers_catalog).",
             },
             "mode": {
                 "type": "string",
                 "enum": ["intersect", "union", "difference"],
-                "description": "Tipo de operación de superposición.",
+                "description": "Type of overlay operation.",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial (WGS84). Muy recomendado para limitar el cálculo.",
+                "description": "Spatial filter (WGS84). Strongly recommended to limit the computation.",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -56,15 +56,15 @@ class SpatialOverlayTool(BaseTool):
             },
             "filters_a": {
                 "type": "object",
-                "description": "Filtros de atributo para la capa A.",
+                "description": "Attribute filters for layer A.",
             },
             "filters_b": {
                 "type": "object",
-                "description": "Filtros de atributo para la capa B.",
+                "description": "Attribute filters for layer B.",
             },
             "include_geom": {
                 "type": "boolean",
-                "description": "Si true, incluye la geometría GeoJSON del resultado.",
+                "description": "If true, includes the GeoJSON geometry of the result.",
             },
         },
         "required": ["layer_a", "layer_b", "mode"],

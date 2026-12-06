@@ -212,7 +212,7 @@ class SynthesizerFactsExtractionTests(SimpleTestCase):
         combined = " ".join(text_facts)
         self.assertIn("2.3450", combined)
         self.assertIn("412", combined)
-        self.assertIn("3 segmentos", combined)
+        self.assertIn("3 segments", combined)
 
     def test_extracts_route_cost_facts_failure(self):
         step = {
@@ -232,7 +232,7 @@ class SynthesizerFactsExtractionTests(SimpleTestCase):
 
         text_facts = build_tool_facts([step])
         combined = " ".join(text_facts)
-        self.assertIn("no encontró ruta", combined)
+        self.assertIn("found no route", combined)
         self.assertIn("no_path", combined)
 
     def test_failed_step_produces_error_fact(self):
@@ -244,7 +244,7 @@ class SynthesizerFactsExtractionTests(SimpleTestCase):
         }
         text_facts = build_tool_facts([step])
         self.assertEqual(len(text_facts), 1)
-        self.assertIn("falló", text_facts[0])
+        self.assertIn("failed", text_facts[0])
         self.assertIn("secret", text_facts[0])
 
     def test_non_tool_steps_are_ignored(self):

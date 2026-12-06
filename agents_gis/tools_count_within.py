@@ -42,24 +42,24 @@ def _build_attr_where(filters, filter_fields, alias, params):
 class SpatialCountWithinTool(BaseTool):
     name = "spatial.count_within"
     description = (
-        "Para cada feature de source_layer, cuenta cuántos features de target_layer "
-        "están dentro de su geometría (ST_Within). Devuelve un recuento por feature "
-        "de la capa contenedora. Ideal para preguntas del tipo '¿cuántos X hay en cada Y?'."
+        "For each feature of source_layer, counts how many features of target_layer "
+        "are within its geometry (ST_Within). Returns one count per feature "
+        "of the containing layer. Ideal for questions like 'how many X are in each Y?'."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "source_layer": {
                 "type": "string",
-                "description": "Capa contenedora (p.ej. zonas_verdes, parcelas). Suele ser polígonos.",
+                "description": "Containing layer (e.g. green areas, parcels). Usually polygons.",
             },
             "target_layer": {
                 "type": "string",
-                "description": "Capa de elementos a contar (p.ej. farolas, árboles).",
+                "description": "Layer of features to count (e.g. streetlights, trees).",
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional sobre source_layer (WGS84).",
+                "description": "Optional spatial filter on source_layer (WGS84).",
                 "properties": {
                     "west": {"type": "number"}, "south": {"type": "number"},
                     "east": {"type": "number"}, "north": {"type": "number"},
@@ -70,11 +70,11 @@ class SpatialCountWithinTool(BaseTool):
             "target_filters": {"type": "object"},
             "min_count": {
                 "type": "integer",
-                "description": "Solo devuelve features con al menos N elementos target dentro. Defecto 0.",
+                "description": "Only returns features with at least N target features inside. Default 0.",
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo de features source a devolver (1-200, defecto 50).",
+                "description": "Maximum number of source features to return (1-200, default 50).",
             },
         },
         "required": ["source_layer", "target_layer"],
@@ -114,7 +114,9 @@ class SpatialCountWithinTool(BaseTool):
         src_4326 = geom_to_4326(src_g, src_srid)
         tgt_4326 = geom_to_4326(tgt_g, tgt_srid)
 
+        # El JOIN va antes que el WHERE en la SQL: sus parámetros también.
         params = []
+        join_params = []
 
         # WHERE source
         src_where = [f"a.{quote_col(src_geom_col)} IS NOT NULL"]
@@ -137,7 +139,7 @@ class SpatialCountWithinTool(BaseTool):
         ]
         try:
             tgt_join += _build_attr_where(
-                args.get("target_filters"), tgt_filter_fields, "b", params)
+                args.get("target_filters"), tgt_filter_fields, "b", join_params)
         except ValueError as e:
             return ToolResult(ok=False, error=str(e))
 
@@ -161,7 +163,7 @@ class SpatialCountWithinTool(BaseTool):
             ORDER BY count_within DESC
             LIMIT %s
         """
-        params.append(limit)
+        params = join_params + params + [limit]
 
         with get_gis_connection(src, tgt).cursor() as cur:
             cur.execute(sql, params)

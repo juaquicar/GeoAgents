@@ -25,10 +25,9 @@ AGENT_NAME = "demo-gis-agent"
 
 
 AGENT_SYSTEM_PROMPT = """
-Eres un agente GIS de demostración.
-Tu objetivo es analizar contexto espacial, consultar capas y trazar rutas de red
-usando exclusivamente las tools permitidas.
-Responde en español.
+You are a demo GIS agent.
+Your job is to analyse spatial context, query layers and trace network routes
+using only the allowed tools.
 """.strip()
 
 
@@ -221,6 +220,21 @@ def bootstrap_vector_data(reset: bool = True) -> None:
 
 
 @transaction.atomic
+def demo_layers_catalog() -> list:
+    """Catálogo demo con los valores reales de `category`, para que el planner filtre bien."""
+    from django.db import connection
+
+    from agents_gis.inspect import sample_field_values
+
+    connection.ensure_connection()
+    catalog = []
+    with connection.connection.cursor() as cur:
+        for layer in DEMO_LAYERS:
+            values = sample_field_values(cur, "public", layer["table"], ["category"])
+            catalog.append({**layer, **({"field_values": values} if values else {})})
+    return catalog
+
+
 def bootstrap_agent() -> Agent:
     print(">> Creando/actualizando agente demo...")
 
@@ -235,7 +249,7 @@ def bootstrap_agent() -> Agent:
             "is_active": True,
             "profile": "rich",
             "tool_allowlist": demo_tools,
-            "gis_layers_catalog": DEMO_LAYERS,
+            "gis_layers_catalog": demo_layers_catalog(),
         },
     )
 

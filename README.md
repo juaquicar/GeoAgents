@@ -26,7 +26,9 @@ plan -> execute -> verify -> optional replan -> synthesize
 * **Built-in map viewer** (MapLibre GL) fed by vector tiles rendered in PostGIS, with the result of each run highlighted on the map.
 * **Safe by default**: read-only GIS sessions, statement timeouts, no LLM-written SQL, per-agent ownership and masked credentials.
 * **Observable**: plans, tool calls, timings, LLM token usage and verification results for every run, through a REST API.
-* **Background runs** with live step-by-step progress.
+* **Several LLM providers**: OpenAI, Anthropic (Claude), OpenCode Go and any OpenAI-compatible endpoint.
+* **Answers in the user's language**: by default the agent answers in the language of the question; the viewer is available in English and Spanish.
+* **Background runs** with live step-by-step progress, in threads or through a database-backed queue with separate workers.
 
 It is aimed at GIS applications, telecom and utility network analysis, digital twins and other systems that need answers grounded in spatial data.
 
@@ -86,7 +88,7 @@ More detail in [`docs/architecture.md`](docs/architecture.md) and [`docs/diagram
 
 ## Installation
 
-Requirements: Python 3.12+, PostgreSQL with PostGIS, GDAL/GEOS, and an OpenAI API key to run agents (tests do not need one).
+Requirements: Python 3.12+, PostgreSQL with PostGIS, GDAL/GEOS, and an API key for one of the supported LLM providers to run agents (tests do not need one).
 
 ```bash
 git clone https://github.com/juaquicar/GeoAgents.git
@@ -96,12 +98,13 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt      # or: uv sync
 
-cp .env.example .env                 # then set OPENAI_API_KEY
+cp .env.example .env                 # then set the LLM provider and its API key
 docker compose up -d                 # PostGIS on localhost:5433
 
 python manage.py migrate
 python manage.py createsuperuser
 python scripts/bootstrap_geoagents_db.py   # optional: demo layers and a demo agent
+python scripts/seed_demo_network.py        # optional: a larger synthetic fibre network for the demo layers
 python manage.py runserver
 ```
 
@@ -212,8 +215,9 @@ The bundled frontend (`/`) is a chat next to a MapLibre GL map:
 * the current map extent is sent as context with each question
 * each step is shown as it finishes, and the features in the answer are highlighted on the map
 * click a feature to identify it
+* the interface is available in English and Spanish (it follows the browser language and can be switched at any time)
 
-Its source is in [`frontend/`](frontend/) (Vite, Alpine.js, MapLibre GL, Tailwind CSS). The built bundle is committed in `frontend/dist` and served by Django, so running GeoAgents does not need Node. To work on the viewer:
+Its source is in [`frontend/`](frontend/) (Vite, Alpine.js, MapLibre GL, Tailwind CSS 4). The built bundle is committed in `frontend/dist` and served by Django, so running GeoAgents does not need Node. To work on the viewer:
 
 ```bash
 cd frontend
@@ -228,15 +232,41 @@ Settings are read from `.env`. [`.env.example`](.env.example) has the full list;
 
 | Variable | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY`, `AGENTS_DEFAULT_LLM_MODEL` | LLM used by the planner and the synthesizer |
+| `AGENTS_LLM_PROVIDER` | `openai` (default), `anthropic`, `opencode-go` or `openai-compatible` |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENCODE_API_KEY` | API key of the chosen provider (`AGENTS_LLM_API_KEY` works for any of them) |
+| `AGENTS_DEFAULT_LLM_MODEL` | Model used by the planner and the synthesizer (empty = the provider's default) |
+| `AGENTS_LLM_BASE_URL` | Endpoint for `openai-compatible` (Ollama, vLLM, LiteLLM, OpenRouter...) |
+| `AGENTS_RESPONSE_LANGUAGE` | Language of the answers: `auto` (default, the language of the question), a code such as `es` or `en`, or a language name |
 | `DJANGO_DEBUG` | `true` for local development |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | Required when `DJANGO_DEBUG` is not `true` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | GeoAgents own database |
 | `AGENTS_LLM_STRUCTURED_OUTPUTS` | Send a JSON schema to the LLM (default `true`; models without support fall back to plain JSON mode) |
 | `AGENTS_GIS_STATEMENT_TIMEOUT_MS` | Per-statement limit for GIS queries (default 30 s) |
+| `AGENTS_RUN_EXECUTOR` | Who executes background runs: `thread` (default) or `worker` (database queue + `python manage.py run_worker`) |
 | `AGENTS_ASYNC_MAX_RUNS` | Background runs allowed at once per process (default 4) |
 | `AGENTS_FINAL_GEOJSON_LIMIT` | Features returned for the map per run (default 500) |
 | `GIS_MVT_MIN_ZOOM`, `GIS_MVT_TILE_MAX_FEATURES` | Vector tile limits for the map viewer |
+
+### LLM providers
+
+| Provider | `AGENTS_LLM_PROVIDER` | Key | Default model | Notes |
+| --- | --- | --- | --- | --- |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4o-mini` | Chat completions with structured outputs |
+| Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | Messages API through the official SDK, with the system prompt cached. `AGENTS_LLM_EFFORT` sets the reasoning effort |
+| OpenCode Go | `opencode-go` | `OPENCODE_API_KEY` | `glm-5.4` | OpenAI-compatible endpoint of the [OpenCode Go](https://opencode.ai/docs/go/) subscription. Check its terms of use: it is meant for coding agents |
+| Any OpenAI-compatible API | `openai-compatible` | `AGENTS_LLM_API_KEY` | none: set `AGENTS_DEFAULT_LLM_MODEL` | Needs `AGENTS_LLM_BASE_URL` |
+
+Parameters a model rejects (`temperature`, JSON schema) are dropped automatically after the first refusal. The planner evals (below) are the way to check a model before relying on it.
+
+### Background runs and workers
+
+With `?async=true` a run executes in the background. By default it runs in a thread of the web process, which needs nothing else. For production, set `AGENTS_RUN_EXECUTOR=worker` and start one or more workers:
+
+```bash
+python manage.py run_worker --concurrency 4
+```
+
+Runs are then queued in the GeoAgents database (no broker needed), survive web restarts, and are picked up by whichever worker is free. A run whose worker died is retried once it has been `running` for longer than `AGENTS_RUN_STALE_AFTER_S`.
 
 ## Security
 
@@ -252,7 +282,7 @@ To report a vulnerability, see [`SECURITY.md`](SECURITY.md).
 
 ## Testing and evaluation
 
-Tests need a PostGIS database (the `docker compose` one works) and no OpenAI key: the LLM is mocked.
+Tests need a PostGIS database (the `docker compose` one works) and no LLM key: the LLM is mocked.
 
 ```bash
 python manage.py test                              # full suite
@@ -262,16 +292,16 @@ python manage.py test tests.test_api_core          # one module
 To measure the planner itself against the real LLM (tool, layer and argument choice over a set of goals), see [`docs/planner_evals.md`](docs/planner_evals.md):
 
 ```bash
-python manage.py eval_planner --min-pass-rate 0.9   # needs OPENAI_API_KEY
+python manage.py eval_planner --min-pass-rate 0.9   # calls the configured LLM
 ```
 
 ## Limitations
 
-* **OpenAI only.** The LLM client targets the OpenAI API; other providers are not supported yet.
-* **Background runs live in the web process.** They run in threads, so a restart interrupts them (the run can be relaunched once it goes stale) and there is no shared queue across processes.
+* **Providers are not equally tested.** The planner evals have been run against OpenAI models; Anthropic and OpenCode Go are covered by unit tests but have not been checked against the live services.
+* **The worker queue is simple.** It is a table polled by the workers: fine for tens of runs per minute, not a replacement for a full job system with priorities or scheduling.
 * **Network tools load the segments of the requested extent into memory.** They work well on district-sized networks; very large graphs need a pgRouting backend, which is on the roadmap.
 * **The viewer is a reference client**, not a product UI.
-* **Prompts, answers and the viewer UI are in Spanish.** The planner and synthesizer prompts are written in Spanish and the synthesizer is told to answer in Spanish.
+* **Goal heuristics know English and Spanish.** The keyword hints that seed the planner only recognise those two languages; goals in other languages rely on the LLM alone.
 
 ## Documentation
 
@@ -294,14 +324,12 @@ Code layout:
 * `agents_llm`: planner, plan validation and normalization, synthesizer, evals
 * `agents_gis`: GIS tools, layer introspection, vector tiles
 * `agents_tools`: tool registry and execution layer
-* `frontend/`: chat and map viewer (Vite, Alpine.js, MapLibre GL, Tailwind); its build is committed in `frontend/dist`
+* `frontend/`: chat and map viewer (Vite, Alpine.js, MapLibre GL, Tailwind CSS 4); its build is committed in `frontend/dist`
 
 ## Roadmap
 
 Under consideration, in no fixed order:
 
-* external job queue for long runs and multi-process deployments
-* support for LLM providers other than OpenAI
 * semantic memory for plan hints (embeddings)
 * pgRouting backend for large networks
 

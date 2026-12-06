@@ -23,30 +23,30 @@ _ALLOWED_FUNCS = {"count", "sum", "avg", "min", "max"}
 class SpatialAggregateTool(BaseTool):
     name = "spatial.aggregate"
     description = (
-        "Agrupa elementos de una capa GIS por uno o más campos y calcula métricas por grupo "
-        "(COUNT, SUM, AVG, MIN, MAX). Ideal para inventarios, recuentos por tipo/categoría "
-        "y análisis estadísticos sin necesidad de descargar todos los registros."
+        "Groups features of a GIS layer by one or more fields and computes per-group metrics "
+        "(COUNT, SUM, AVG, MIN, MAX). Ideal for inventories, counts by type/category "
+        "and statistical analysis without downloading every record."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "layer": {
                 "type": "string",
-                "description": "Nombre de la capa (de gis_layers_catalog).",
+                "description": "Layer name (from gis_layers_catalog).",
             },
             "group_by": {
                 "type": "array",
                 "items": {"type": "string"},
                 "description": (
-                    "Lista de campos por los que agrupar (deben estar en filter_fields). "
-                    "Máximo 4 campos."
+                    "List of fields to group by (must be in filter_fields). "
+                    "Maximum 4 fields."
                 ),
             },
             "aggs": {
                 "type": "array",
                 "description": (
-                    "Agregaciones adicionales a COUNT(*). Cada entrada: "
-                    '{"field": "nombre_campo", "func": "sum|avg|min|max", "alias": "nombre_resultado"}.'
+                    "Aggregations in addition to COUNT(*). Each entry: "
+                    '{"field": "field_name", "func": "sum|avg|min|max", "alias": "result_name"}.'
                 ),
                 "items": {
                     "type": "object",
@@ -60,7 +60,7 @@ class SpatialAggregateTool(BaseTool):
             },
             "bbox": {
                 "type": "object",
-                "description": "Filtro espacial opcional (WGS84).",
+                "description": "Optional spatial filter (WGS84).",
                 "properties": {
                     "west": {"type": "number"},
                     "south": {"type": "number"},
@@ -72,21 +72,21 @@ class SpatialAggregateTool(BaseTool):
             "filters": {
                 "type": "object",
                 "description": (
-                    "Filtros de atributo opcionales. Mismo formato que spatial.query_layer: "
-                    '{"campo": valor} o {"campo": [v1, v2]}.'
+                    "Optional attribute filters. Same format as spatial.query_layer: "
+                    '{"field": value} or {"field": [v1, v2]}.'
                 ),
             },
             "order_by": {
                 "type": "string",
                 "enum": ["count_desc", "count_asc", "group_asc"],
                 "description": (
-                    "Ordenación: count_desc (más frecuente primero, defecto), "
-                    "count_asc (menos frecuente primero), group_asc (orden alfabético del grupo)."
+                    "Ordering: count_desc (most frequent first, default), "
+                    "count_asc (least frequent first), group_asc (alphabetical order of the group)."
                 ),
             },
             "limit": {
                 "type": "integer",
-                "description": "Máximo número de grupos a devolver (1-200, defecto 50).",
+                "description": "Maximum number of groups to return (1-200, default 50).",
             },
         },
         "required": ["layer", "group_by"],
