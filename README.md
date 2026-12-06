@@ -506,6 +506,12 @@ python manage.py test tests.test_api_core          # one module
 
 The suite covers the REST API, plan validation, multi-step execution, replanning, verification states, map selections, access control, vector tiles and the GIS tools against real PostGIS.
 
+To measure the planner itself against the real LLM (tool, layer and argument choice over a set of goals), see [docs/planner_evals.md](docs/planner_evals.md):
+
+```bash
+python manage.py eval_planner --min-pass-rate 0.9   # needs OPENAI_API_KEY
+```
+
 ---
 
 ## Documentation
@@ -626,7 +632,6 @@ Next steps under consideration:
 * external job queue for long runs and multi-process deployments
 * native tool calling with structured outputs
 * semantic memory for plan hints (embeddings)
-* automated planner evaluation suite
 * pgRouting backend for large networks
 
 See [`CHANGELOG.md`](CHANGELOG.md) for what has already landed.

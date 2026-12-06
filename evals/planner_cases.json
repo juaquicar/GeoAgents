@@ -1,0 +1,495 @@
+{
+  "_comment": "Suite base del planner. Catálogo ficticio: no se ejecuta ninguna tool, solo se puntúa el plan.",
+  "profile": "compact",
+  "catalog": [
+    {
+      "name": "portales",
+      "table": "portales",
+      "schema": "public",
+      "geom_col": "the_geom",
+      "id_col": "id",
+      "fields": [
+        "numero",
+        "calle",
+        "tipo"
+      ],
+      "filter_fields": [
+        "numero",
+        "calle",
+        "tipo"
+      ],
+      "geometry_kind": "point",
+      "srid": 4326
+    },
+    {
+      "name": "arquetas",
+      "table": "arquetas",
+      "schema": "public",
+      "geom_col": "the_geom",
+      "id_col": "id",
+      "fields": [
+        "codigo",
+        "estado",
+        "tipo"
+      ],
+      "filter_fields": [
+        "codigo",
+        "estado",
+        "tipo"
+      ],
+      "geometry_kind": "point",
+      "srid": 4326
+    },
+    {
+      "name": "tramos",
+      "table": "tramos",
+      "schema": "public",
+      "geom_col": "the_geom",
+      "id_col": "id",
+      "fields": [
+        "nombre",
+        "tipo",
+        "estado",
+        "longitud_m"
+      ],
+      "filter_fields": [
+        "nombre",
+        "tipo",
+        "estado",
+        "longitud_m"
+      ],
+      "geometry_kind": "line",
+      "srid": 4326
+    },
+    {
+      "name": "parcelas",
+      "table": "parcelas",
+      "schema": "public",
+      "geom_col": "the_geom",
+      "id_col": "id",
+      "fields": [
+        "referencia",
+        "uso",
+        "superficie_m2"
+      ],
+      "filter_fields": [
+        "referencia",
+        "uso",
+        "superficie_m2"
+      ],
+      "geometry_kind": "polygon",
+      "srid": 4326
+    },
+    {
+      "name": "zonas",
+      "table": "zonas",
+      "schema": "public",
+      "geom_col": "the_geom",
+      "id_col": "id",
+      "fields": [
+        "nombre",
+        "tipo"
+      ],
+      "filter_fields": [
+        "nombre",
+        "tipo"
+      ],
+      "geometry_kind": "polygon",
+      "srid": 4326
+    }
+  ],
+  "cases": [
+    {
+      "id": "query-inventario",
+      "goal": "Lista los tramos que hay en la vista actual.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.query_layer"
+        ],
+        "layers": [
+          "tramos"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "query-filtro",
+      "goal": "Muestra las arquetas en estado 'averiada' de esta zona.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.query_layer"
+        ],
+        "layers": [
+          "arquetas"
+        ],
+        "max_tool_steps": 2,
+        "args": [
+          {
+            "tool": "spatial.query_layer",
+            "path": "filters.estado",
+            "equals": "averiada"
+          }
+        ]
+      }
+    },
+    {
+      "id": "nearby-portales",
+      "goal": "¿Qué portales hay a menos de 100 metros del punto -3.7035, 40.4170?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.nearby"
+        ],
+        "layers": [
+          "portales"
+        ],
+        "max_tool_steps": 2,
+        "args": [
+          {
+            "tool": "spatial.nearby",
+            "path": "radius_m",
+            "equals": 100
+          },
+          {
+            "tool": "spatial.nearby",
+            "path": "point.lon",
+            "min": -3.7036,
+            "max": -3.7034
+          }
+        ]
+      }
+    },
+    {
+      "id": "intersects-tramos-parcelas",
+      "goal": "¿Qué tramos cruzan parcelas en la vista actual?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.intersects"
+        ],
+        "layers": [
+          "tramos",
+          "parcelas"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "aggregate-por-tipo",
+      "goal": "¿Cuántas arquetas hay de cada tipo en esta zona?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.aggregate"
+        ],
+        "layers": [
+          "arquetas"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "summary-vista",
+      "goal": "Hazme un resumen de lo que hay en el mapa ahora mismo.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "max_tool_steps": 2,
+        "min_tool_steps": 1,
+        "tools_forbid": [
+          "spatial.network_trace",
+          "spatial.route_cost",
+          "spatial.voronoi"
+        ]
+      }
+    },
+    {
+      "id": "network-trace",
+      "goal": "Traza la ruta por la red de tramos desde -3.7070, 40.4150 hasta -3.7000, 40.4190.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.network_trace"
+        ],
+        "layers": [
+          "tramos"
+        ],
+        "max_tool_steps": 2,
+        "tools_forbid": [
+          "spatial.nearby"
+        ]
+      }
+    },
+    {
+      "id": "service-area",
+      "goal": "¿Qué parte de la red de tramos se alcanza en 300 metros desde -3.7035, 40.4170?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.network_service_area"
+        ],
+        "layers": [
+          "tramos"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "nearest-neighbor",
+      "goal": "Para cada portal de la vista, ¿cuál es su arqueta más cercana?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.nearest_neighbor"
+        ],
+        "layers": [
+          "portales",
+          "arquetas"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "count-within",
+      "goal": "¿Cuántos portales hay dentro de cada parcela?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.count_within"
+        ],
+        "layers": [
+          "parcelas",
+          "portales"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "within-distance",
+      "goal": "¿Qué portales están a menos de 20 metros de algún tramo?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.within_distance"
+        ],
+        "layers": [
+          "portales",
+          "tramos"
+        ],
+        "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "measure-longitud",
+      "goal": "¿Cuánto mide en total la red de tramos de la vista?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "layers": [
+          "tramos"
+        ],
+        "max_tool_steps": 2,
+        "tools_forbid": [
+          "spatial.network_trace",
+          "spatial.nearby"
+        ]
+      }
+    },
+    {
+      "id": "multi-paso-referencia",
+      "profile": "investigate",
+      "goal": "Busca la arqueta con código 'AR-0042' y dime qué portales tiene a menos de 50 metros.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_include": [
+          "spatial.query_layer"
+        ],
+        "layers": [
+          "arquetas",
+          "portales"
+        ],
+        "min_tool_steps": 2,
+        "max_tool_steps": 3
+      }
+    },
+    {
+      "id": "capa-inexistente",
+      "goal": "Lista las farolas de la vista.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools_forbid": [
+          "spatial.network_trace"
+        ],
+        "max_tool_steps": 2
+      }
+    }
+  ]
+}

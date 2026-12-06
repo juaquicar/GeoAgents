@@ -6,6 +6,8 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* `python manage.py eval_planner`: scores the planner against a suite of goals (`evals/planner_cases.json`),
+  with per-case failures, latency and token usage. See `docs/planner_evals.md`.
 * Background runs: `POST /api/runs/{id}/execute/?async=true` returns `202` and runs in a thread;
   `GET /api/runs/{id}/progress/?after=<idx>` reports status and new steps. The viewer uses it to show live progress.
 * Vector tile (MVT) endpoints and a MapLibre style bridge; the map viewer draws agent layers from tiles.
