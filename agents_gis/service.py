@@ -1,3 +1,5 @@
+import threading
+import time
 from contextlib import contextmanager
 
 from django.conf import settings
@@ -30,7 +32,72 @@ def _gis_session_options() -> str:
     return " ".join(parts)
 
 
+# ── Plazo por step ─────────────────────────────────────────────────────────
+
+class StepTimeout(TimeoutError):
+    """El step agotó su timeout_s antes de lanzar la consulta."""
+
+
+@contextmanager
+def step_deadline(timeout_s):
+    """
+    Acota las consultas GIS lanzadas dentro del bloque al tiempo que le queda
+    al step. Con timeout_s vacío o 0 no hace nada.
+
+    Al salir restaura statement_timeout en las conexiones usadas: son
+    thread-local y pueden reutilizarse (el alias de settings es también la BD
+    del ORM), así que no debe quedar un timeout corto pegado a la sesión.
+    """
+    from agents_gis.context import _step_deadline
+
+    try:
+        timeout_s = float(timeout_s or 0)
+    except (TypeError, ValueError):
+        timeout_s = 0.0
+    if timeout_s <= 0:
+        yield
+        return
+
+    state = {"deadline": time.monotonic() + timeout_s, "conns": []}
+    token = _step_deadline.set(state)
+    try:
+        yield
+    finally:
+        _step_deadline.reset(token)
+        for conn in state["conns"]:
+            try:
+                if conn.connection is not None and not conn.needs_rollback:
+                    with conn.cursor() as cur:
+                        cur.execute("RESET statement_timeout")
+            except Exception:
+                # Conexión rota o cerrada: no queda sesión que restaurar.
+                pass
+
+
+def _apply_step_deadline(conn) -> None:
+    """Fija statement_timeout al tiempo restante del step (si hay plazo activo)."""
+    from agents_gis.context import get_step_deadline
+
+    state = get_step_deadline()
+    if state is None:
+        return
+    remaining_ms = int((state["deadline"] - time.monotonic()) * 1000)
+    if remaining_ms <= 0:
+        raise StepTimeout("step timeout exceeded before query")
+    global_ms = gis_statement_timeout_ms()
+    if global_ms > 0:
+        remaining_ms = min(remaining_ms, global_ms)
+    with conn.cursor() as cur:
+        cur.execute(f"SET statement_timeout = {int(remaining_ms)}")
+    if conn not in state["conns"]:
+        state["conns"].append(conn)
+
+
 # ── Registro de aliases de agente ──────────────────────────────────────────
+
+# Las oleadas paralelas del runner registran aliases desde varios hilos.
+_alias_lock = threading.Lock()
+
 
 def _make_agent_db_cfg(conn_cfg: dict) -> dict:
     """
@@ -73,20 +140,21 @@ def get_or_register_agent_alias(agent_pk: int, conn_cfg: dict) -> str:
     alias = f"_agent_{agent_pk}__{conn_cfg.get('alias', 'default')}"
     db_cfg = _make_agent_db_cfg(conn_cfg)
 
-    current_cfg = connections.databases.get(alias)
-    if current_cfg != db_cfg:
-        connections.databases[alias] = db_cfg
-        if current_cfg is not None:
-            # Forzar nueva conexión cuando cambian host/db/credenciales.
+    with _alias_lock:
+        current_cfg = connections.databases.get(alias)
+        if current_cfg != db_cfg:
+            connections.databases[alias] = db_cfg
+            if current_cfg is not None:
+                # Forzar nueva conexión cuando cambian host/db/credenciales.
+                try:
+                    connections[alias].close()
+                except Exception:
+                    pass
+            # Limpiar el wrapper cacheado para forzar recreación con la nueva config
             try:
-                connections[alias].close()
-            except Exception:
+                delattr(connections._connections, alias)
+            except AttributeError:
                 pass
-        # Limpiar el wrapper cacheado para forzar recreación con la nueva config
-        try:
-            delattr(connections._connections, alias)
-        except AttributeError:
-            pass
     return alias
 
 
@@ -173,6 +241,7 @@ def get_gis_connection(*layer_cfgs):
         conn.close()
         conn.check_database_version_supported = lambda: None
         conn.ensure_connection()
+    _apply_step_deadline(conn)
     return conn
 
 

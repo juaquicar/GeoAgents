@@ -8,19 +8,36 @@ from .registry import REGISTRY
 from .base import ToolResult
 
 
+def _is_query_cancelled(exc: BaseException) -> bool:
+    """True si PostgreSQL canceló la consulta (SQLSTATE 57014)."""
+    seen = 0
+    while exc is not None and seen < 5:
+        if getattr(exc, "pgcode", None) == "57014":
+            return True
+        exc = exc.__cause__
+        seen += 1
+    return False
+
+
 def invoke_tool(
     *,
     run: Run,
     tool_name: str,
     args: Dict[str, Any],
     user=None,
+    timeout_s: float = 0,
 ) -> Tuple[ToolResult, int]:
     """
     Ejecuta una tool:
     - valida args
     - mide latencia
     - registra RunStep(kind='tool')
+
+    Con timeout_s > 0, las consultas GIS de la tool se cancelan en PostgreSQL
+    cuando se agota el plazo.
     """
+    from agents_gis.service import step_deadline
+
     tool = REGISTRY.get(tool_name)
 
     err = tool.validate(args)
@@ -38,9 +55,16 @@ def invoke_tool(
 
     def _call():
         try:
-            return tool.invoke(args=args, run=run, user=user)
+            with step_deadline(timeout_s):
+                return tool.invoke(args=args, run=run, user=user)
         except Exception as exc:
-            return ToolResult(ok=False, error=f"{type(exc).__name__}: {exc}")
+            error = f"{type(exc).__name__}: {exc}"
+            if _is_query_cancelled(exc):
+                # El texto del servidor depende de su idioma (lc_messages);
+                # se etiqueta por SQLSTATE para que el runner lo reconozca.
+                label = "step timeout exceeded" if timeout_s else "statement timeout"
+                error = f"{label}: {error}"
+            return ToolResult(ok=False, error=error)
 
     result, latency_ms = timed(_call)
 

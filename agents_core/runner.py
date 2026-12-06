@@ -1,4 +1,5 @@
 import copy
+import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -411,10 +412,9 @@ def _enforce_plan_limits(plan: Dict[str, Any]) -> None:
         )
 
 
-def _find_resume_index(steps: List[Dict[str, Any]], executed_outputs: List[Dict[str, Any]]) -> int:
-    # En modo replan queremos re-ejecutar el plan reparado desde el inicio,
-    # incluso si reutiliza ids de pasos ya ejecutados.
-    return 0
+def _step_cache_key(tool_name: str, resolved_args: Dict[str, Any]) -> str:
+    """Identidad de una llamada a tool: nombre + args ya resueltos."""
+    return tool_name + "|" + json.dumps(resolved_args, sort_keys=True, default=str)
 
 
 def _execute_tool_step(
@@ -423,7 +423,17 @@ def _execute_tool_step(
     step: Dict[str, Any],
     payload: Dict[str, Any],
     executed_outputs: List[Dict[str, Any]],
+    results_cache: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
+    """
+    Ejecuta un step tool y devuelve su resultado.
+
+    results_cache (solo lectura aquí) guarda los datos de las llamadas que ya
+    fueron bien en este run. Tras un replan, el plan nuevo se recorre desde el
+    principio, pero los pasos idénticos (misma tool y mismos args) reutilizan
+    el resultado en vez de volver a consultar la BD. Las tools GIS son de solo
+    lectura, así que el resultado es el mismo.
+    """
     required = bool(step.get("required", True))
     step_id = (step.get("id") or "").strip() or None
     hypothesis = (step.get("hypothesis") or "").strip()
@@ -446,23 +456,89 @@ def _execute_tool_step(
         payload=payload,
     )
 
+    def _result(*, resolved_args, ok, data, error, attempts=(), latency_ms=0,
+                latency_ms_total=0, **extra) -> Dict[str, Any]:
+        attempts = list(attempts)
+        result = {
+            "id": step_id,
+            "type": "tool",
+            "name": tool_name,
+            "required": required,
+            "hypothesis": hypothesis,
+            "verification_target": verification_target,
+            "success_criteria": success_criteria,
+            "depends_on": depends_on,
+            "on_fail": on_fail,
+            "can_replan": can_replan,
+            "resolved_args": resolved_args,
+            "ok": ok,
+            "data": data,
+            "error": "" if ok else error,
+            "timeout_s": timeout_s,
+            "attempts": attempts,
+            "attempt_count": len(attempts),
+            "latency_ms": latency_ms,
+            "latency_ms_total": latency_ms_total,
+            "verification": _build_step_verification(
+                step=step, tool_ok=ok, tool_data=data, tool_error=error,
+            ),
+        }
+        result.update(extra)
+        return result
+
+    def _skipped(reason: str) -> Dict[str, Any]:
+        # Dependencia no disponible o referencia sin resolver: el step falla
+        # sin ejecutarse y su política (on_fail / replan) decide qué pasa con
+        # el run. Antes esto lanzaba ValueError y tumbaba el run aunque el
+        # step fuera opcional.
+        log_step(
+            run,
+            kind="tool",
+            name=tool_name,
+            input_json={"args": args},
+            output_json={"ok": False, "skipped": True},
+            error=reason,
+        )
+        return _result(resolved_args=args, ok=False, data={}, error=reason, skipped=True)
+
     executed_outputs_by_id = _build_execution_index(executed_outputs)
     missing_dependencies = [dep for dep in depends_on if dep not in executed_outputs_by_id]
     if missing_dependencies:
-        raise ValueError(
+        return _skipped(
             f"Step {step_id or tool_name} depends on unavailable steps: {missing_dependencies}"
         )
 
     referenced_steps = sorted(set(_extract_step_references(args)))
     missing_references = [ref for ref in referenced_steps if ref not in executed_outputs_by_id]
     if missing_references:
-        raise ValueError(
+        return _skipped(
             f"Step {step_id or tool_name} references unavailable steps: {missing_references}"
         )
 
-    resolved_args = _resolve_step_references(args, executed_outputs_by_id)
+    try:
+        resolved_args = _resolve_step_references(args, executed_outputs_by_id)
+    except ValueError as exc:
+        return _skipped(f"Step {step_id or tool_name}: {exc}")
 
     _ensure_tool_allowed(run, tool_name)
+
+    if results_cache:
+        cached = results_cache.get(_step_cache_key(tool_name, resolved_args))
+        if cached is not None:
+            log_step(
+                run,
+                kind="tool",
+                name=tool_name,
+                input_json={"args": resolved_args},
+                output_json={"ok": True, "reused": True},
+            )
+            return _result(
+                resolved_args=resolved_args,
+                ok=True,
+                data=copy.deepcopy(cached),
+                error="",
+                reused=True,
+            )
 
     attempts: List[Dict[str, Any]] = []
     total_latency_ms = 0
@@ -479,6 +555,7 @@ def _execute_tool_step(
             tool_name=tool_name,
             args=resolved_args,
             user=run.user,
+            timeout_s=timeout_s,
         )
         elapsed_ms = int((time.perf_counter() - attempt_started_at) * 1000.0)
 
@@ -486,7 +563,18 @@ def _execute_tool_step(
         last_tool_res = tool_res
         last_latency_ms = latency_ms
 
-        timeout_exceeded = bool(timeout_s and (elapsed_ms / 1000.0) > float(timeout_s))
+        # El plazo se aplica en PostgreSQL (statement_timeout), que cancela la
+        # consulta; la comprobación por tiempo cubre las tools que no pasan
+        # por la BD GIS.
+        cancelled_by_deadline = bool(
+            timeout_s
+            and not tool_res.ok
+            and re.search(r"statement timeout|step timeout exceeded", tool_res.error or "")
+        )
+        timeout_exceeded = bool(
+            timeout_s
+            and ((elapsed_ms / 1000.0) > float(timeout_s) or cancelled_by_deadline)
+        )
         attempts.append(
             {
                 "attempt": attempt + 1,
@@ -518,42 +606,20 @@ def _execute_tool_step(
     tool_data = (last_tool_res.data if last_tool_res else {}) or {}
     tool_error = (last_tool_res.error if last_tool_res else "tool failed") or "tool failed"
 
-    verification = _build_step_verification(
-        step=step,
-        tool_ok=tool_ok,
-        tool_data=tool_data,
-        tool_error=tool_error,
+    return _result(
+        resolved_args=resolved_args,
+        ok=tool_ok,
+        data=tool_data,
+        error=tool_error,
+        attempts=attempts,
+        latency_ms=last_latency_ms,
+        latency_ms_total=total_latency_ms,
     )
-
-    result = {
-        "id": step_id,
-        "type": "tool",
-        "name": tool_name,
-        "required": required,
-        "hypothesis": hypothesis,
-        "verification_target": verification_target,
-        "success_criteria": success_criteria,
-        "depends_on": depends_on,
-        "on_fail": on_fail,
-        "can_replan": can_replan,
-        "resolved_args": resolved_args,
-        "ok": tool_ok,
-        "data": tool_data,
-        "error": "" if tool_ok else tool_error,
-        "timeout_s": timeout_s,
-        "attempts": attempts,
-        "attempt_count": len(attempts),
-        "latency_ms": last_latency_ms,
-        "latency_ms_total": total_latency_ms,
-        "verification": verification,
-    }
-
-    return result
 
 
 def _compute_parallel_waves(
     steps: List[Dict[str, Any]],
-    start_idx: int,
+    start_idx: int = 0,
 ) -> List[List[int]]:
     """
     Agrupa los índices de steps tool en oleadas (waves) de ejecución paralela.
@@ -601,6 +667,7 @@ def _execute_wave(
     steps: List[Dict[str, Any]],
     payload: Dict[str, Any],
     executed_outputs: List[Dict[str, Any]],
+    results_cache: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Ejecuta una oleada de steps en paralelo si hay más de uno.
@@ -612,6 +679,7 @@ def _execute_wave(
             step=steps[wave_indices[0]],
             payload=payload,
             executed_outputs=executed_outputs,
+            results_cache=results_cache,
         )
         return [result]
 
@@ -627,6 +695,7 @@ def _execute_wave(
     agent_ctx = _current_agent.get(None)
 
     def _run_step(idx: int) -> tuple:
+        from django.db import connections
         from agents_gis.context import set_agent_context, _current_agent as _ctx
         token = None
         if agent_ctx is not None:
@@ -637,10 +706,15 @@ def _execute_wave(
                 step=steps[idx],
                 payload=payload,
                 executed_outputs=list(executed_outputs),  # snapshot inmutable
+                results_cache=results_cache,
             )
         finally:
             if token is not None:
                 _ctx.reset(token)
+            # Las conexiones de Django son por hilo y nadie las cierra cuando
+            # el hilo del pool termina: sin esto cada oleada deja sesiones
+            # abiertas en PostgreSQL.
+            connections.close_all()
         return idx, res
 
     with ThreadPoolExecutor(max_workers=min(len(wave_indices), 4)) as executor:
@@ -761,14 +835,16 @@ def execute_run(run: Run) -> Run:
             )
 
             executed_outputs: List[Dict[str, Any]] = []
+            # Datos de las llamadas que ya fueron bien, para no repetirlas
+            # cuando un replan vuelve a incluir el mismo paso.
+            results_cache: Dict[str, Dict[str, Any]] = {}
             replan_count = 0
 
             while True:
                 steps = plan.get("steps", [])
-                start_idx = _find_resume_index(steps, executed_outputs)
                 replan_triggered = False
 
-                waves = _compute_parallel_waves(steps, start_idx)
+                waves = _compute_parallel_waves(steps)
 
                 for wave_indices in waves:
                     wave_results = _execute_wave(
@@ -777,11 +853,17 @@ def execute_run(run: Run) -> Run:
                         steps=steps,
                         payload=payload,
                         executed_outputs=executed_outputs,
+                        results_cache=results_cache,
                     )
 
                     # Incorporar resultados al contexto (en orden del plan)
                     for step_result in wave_results:
                         executed_outputs.append(step_result)
+                        if step_result.get("ok") and not step_result.get("reused"):
+                            key = _step_cache_key(
+                                step_result["name"], step_result.get("resolved_args") or {}
+                            )
+                            results_cache[key] = step_result.get("data") or {}
 
                     # Evaluar replan / abort en orden del plan
                     steps_by_id = {s.get("id"): s for s in steps if s.get("type") == "tool"}

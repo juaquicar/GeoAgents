@@ -1,9 +1,30 @@
 import time
 from typing import Any, Dict, Optional, Tuple
 
-from django.db.models import F
+from django.db import connections, router
 
 from .models import Run, RunStep
+
+
+def _next_step_idx(run: Run) -> int:
+    """
+    Incrementa Run.step_seq y devuelve el valor nuevo en una sola sentencia.
+
+    UPDATE ... RETURNING es atómico: dos hilos de una oleada paralela nunca
+    reciben el mismo idx (con UPDATE + refresh_from_db sí podía pasar).
+    """
+    conn = connections[router.db_for_write(Run)]
+    table = conn.ops.quote_name(Run._meta.db_table)
+    pk_col = conn.ops.quote_name(Run._meta.pk.column)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"UPDATE {table} SET step_seq = step_seq + 1 WHERE {pk_col} = %s RETURNING step_seq",
+            [run.pk],
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise Run.DoesNotExist(f"Run {run.pk} no existe")
+    return int(row[0])
 
 
 def log_step(
@@ -19,12 +40,8 @@ def log_step(
     Registra un paso del run con idx incremental atómico.
     """
 
-    # incremento atómico del contador
-    Run.objects.filter(pk=run.pk).update(step_seq=F("step_seq") + 1)
-
-    # refrescar el valor actualizado
-    run.refresh_from_db(fields=["step_seq"])
-    idx = run.step_seq
+    idx = _next_step_idx(run)
+    run.step_seq = idx
 
     step = RunStep.objects.create(
         run=run,

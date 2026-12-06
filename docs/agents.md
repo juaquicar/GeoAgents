@@ -251,6 +251,12 @@ Cada paso puede definir:
 
 Esto permite que el agente no sea una simple secuencia ciega de tools, sino un flujo controlado y observable.
 
+Comportamiento del runner:
+
+* **`timeout_s` cancela la consulta.** Mientras corre el step, las conexiones GIS limitan `statement_timeout` al tiempo que le queda, así que PostgreSQL corta la consulta al agotarse el plazo. El step queda con `ok: false` y error `step timeout exceeded`. Las tools que no pasan por la BD GIS (cálculo en Python) solo se marcan como excedidas al terminar.
+* **Un replan no repite lo que ya fue bien.** El plan nuevo se recorre desde el principio, pero un paso con la misma tool y los mismos argumentos que otro ya ejecutado con éxito reutiliza su resultado. En `executed_outputs` aparece con `reused: true` y `attempt_count: 0`.
+* **Un paso que no se puede resolver no tumba el run.** Si su `depends_on` no existe o una referencia `$step:` no se puede resolver (por ejemplo, porque el paso anterior falló), el paso se registra con `skipped: true` y `ok: false` sin ejecutarse, y se aplica su política: `on_fail: continue` sigue adelante; `abort` dispara replan o aborta.
+
 ---
 
 # Ejemplo de step multi-tool

@@ -19,3 +19,15 @@ def set_agent_context(agent):
     Devuelve un Token que debe usarse para restaurar el estado anterior.
     """
     return _current_agent.set(agent)
+
+
+# ── Plazo del step en curso ────────────────────────────────────────────────
+# El runner lo fija mientras ejecuta una tool con timeout_s; las conexiones
+# GIS lo leen para acotar statement_timeout y que PostgreSQL cancele la
+# consulta en vez de dejarla correr hasta el final.
+_step_deadline: ContextVar = ContextVar("_geoagent_step_deadline", default=None)
+
+
+def get_step_deadline():
+    """Devuelve el plazo activo ({'deadline': monotonic, 'conns': [...]}) o None."""
+    return _step_deadline.get()
