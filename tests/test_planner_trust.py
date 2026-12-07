@@ -200,6 +200,15 @@ class PostprocessorIsASafetyNetTests(SimpleTestCase):
         result = normalize_plan(plan, {"goal": "¿Qué portales hay cerca?"}, gis_layers_catalog=CATALOG)
         self.assertEqual(result["steps"], [{"type": "final"}])
 
+    def test_a_wrong_layer_name_is_not_replaced_by_a_guess(self):
+        wrong = {"id": "s1", "type": "tool", "name": "spatial.query_layer", "args": {"layer": "farolas"}}
+        good = {"id": "s2", "type": "tool", "name": "spatial.summary", "args": {}}
+        tools = self._tools("Lista las farolas de la vista", [wrong, good])
+        self.assertEqual([s["name"] for s in tools], ["spatial.summary"])
+        # Sin nombre sí se completa: no hay nada que contradecir.
+        (filled,) = self._tools("Lista los tramos", [{"id": "s1", "type": "tool", "name": "spatial.query_layer", "args": {}}])
+        self.assertEqual(filled["args"]["layer"], "tramos")
+
     def test_steps_on_unknown_layers_and_repeats_are_dropped(self):
         steps = [
             {"id": "s1", "type": "tool", "name": "spatial.aggregate", "args": {"layer": "tramos", "group_by": ["tipo"]}},

@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import models
 
+from .secrets import EncryptedTextField, encrypt_connections
+
 
 class Agent(models.Model):
     """
@@ -30,6 +32,9 @@ class Agent(models.Model):
         choices=PROFILE_CHOICES,
         default="compact",
     )
+    # Modelo del LLM para este agente. Vacío = el de la configuración global.
+    # El proveedor y la clave son siempre los globales.
+    llm_model = models.CharField(max_length=200, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     tool_allowlist = models.JSONField(default=list, blank=True)  # ["utils.ping","utils.now"]
 
@@ -41,7 +46,7 @@ class Agent(models.Model):
     #   "port": 5432,
     #   "db_name": "...",
     #   "user": "...",
-    #   "password": "...",
+    #   "password": "...",        # cifrada al guardar (agents_core.secrets)
     #   "schema": "public",
     #   "sslmode": "",            # opcional: "require", "disable", etc.
     #   "is_default": true        # la conexión principal del agente
@@ -66,6 +71,11 @@ class Agent(models.Model):
         help_text="Última vez que se ejecutó la introspección del catálogo.",
     )
 
+    def save(self, *args, **kwargs):
+        # Las contraseñas de las conexiones se guardan cifradas.
+        self.gis_db_connections = encrypt_connections(self.gis_db_connections)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.name
 
@@ -82,7 +92,7 @@ class LLMSettings(models.Model):
     SINGLETON_ID = 1
 
     provider = models.CharField(max_length=32)
-    api_key = models.TextField(blank=True, default="")
+    api_key = EncryptedTextField(blank=True, default="")
     base_url = models.CharField(max_length=500, blank=True, default="")
     model = models.CharField(max_length=200, blank=True, default="")
     effort = models.CharField(max_length=16, blank=True, default="")

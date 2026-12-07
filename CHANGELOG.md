@@ -6,6 +6,14 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* Stored secrets are encrypted: the LLM key saved from the viewer and the passwords of the agents' GIS
+  connections are kept as Fernet tokens (`agents_core.secrets`), with a key derived from
+  `AGENTS_SECRETS_KEY` or `DJANGO_SECRET_KEY`. Migration `0018` encrypts what was already stored.
+  New dependency: `cryptography`.
+* An agent can use its own model: `llm_model` (migration `0019`), with the global provider and key.
+* Planner evaluation from the viewer: the **LLM model** page runs the eval suite against the chosen
+  provider and model (`POST /api/llm/evals/`) and shows which cases pass, latency and tokens. The suite
+  now runs its cases in parallel (`run_suite(workers=...)`, 16 cases in about 13 s).
 * **LLM model** page in the viewer: a staff user picks the provider, enters the key (or uses the one from
   the environment), loads the models that key gives access to, runs a real test call and saves. Saved
   settings live in the database (`LLMSettings`, migration `0017`), take precedence over the environment
@@ -44,6 +52,9 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* A plan step that names a layer that does not exist is dropped instead of being pointed at a guessed
+  layer; a step with no layer at all is still completed. Measured first: in 48 real plans neither the
+  layer inference nor the keyword fallback changed anything.
 * The plan postprocessor is now a safety net instead of a second planner (1,237 → 536 lines). It still
   fills in context arguments, infers missing layers, clamps limits and drops repeated or impossible
   steps, but goal keywords no longer add, remove or replace steps of a usable plan: no extra

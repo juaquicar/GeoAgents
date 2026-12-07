@@ -233,9 +233,11 @@ def run_case(case: Dict[str, Any], agent) -> Dict[str, Any]:
 
 
 def run_suite(suite: Dict[str, Any], only: Optional[List[str]] = None, repeat: int = 1,
-              on_result=None) -> Dict[str, Any]:
+              on_result=None, workers: int = 1) -> Dict[str, Any]:
     """
     Ejecuta la suite con un agente temporal que no se guarda en la base de datos.
+    Con `workers` > 1 los casos se planifican en paralelo (los resultados salen
+    en el orden de la suite).
     """
     from agents_core.models import Agent
     from agents_tools.registry import REGISTRY
@@ -253,7 +255,7 @@ def run_suite(suite: Dict[str, Any], only: Optional[List[str]] = None, repeat: i
     )
 
     cases = [c for c in suite["cases"] if not only or c["id"] in only]
-    results = []
+    jobs = []
     for case in cases:
         case_agent = agent
         if case.get("profile") and case["profile"] != agent.profile:
@@ -262,10 +264,36 @@ def run_suite(suite: Dict[str, Any], only: Optional[List[str]] = None, repeat: i
                 tool_allowlist=agent.tool_allowlist, gis_layers_catalog=agent.gis_layers_catalog,
                 is_active=True,
             )
-        for attempt in range(max(1, repeat)):
-            result = run_case(case, case_agent)
-            result["attempt"] = attempt + 1
-            results.append(result)
+        jobs.extend((case, case_agent, attempt + 1) for attempt in range(max(1, repeat)))
+
+    def run_job(job):
+        case, case_agent, attempt = job
+        result = run_case(case, case_agent)
+        result["attempt"] = attempt
+        return result
+
+    results = []
+    if workers <= 1:
+        for job in jobs:
+            results.append(run_job(job))
             if on_result:
-                on_result(result)
+                on_result(results[-1])
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        from contextvars import copy_context
+        from django.db import connections
+
+        def in_thread(job, context):
+            # Cada hilo lleva una copia del contexto: la configuración del LLM
+            # en uso viaja con él y el agente y el uso de tokens no se mezclan.
+            try:
+                return context.run(run_job, job)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for result in pool.map(in_thread, jobs, [copy_context() for _ in jobs]):
+                results.append(result)
+                if on_result:
+                    on_result(result)
     return {"summary": summarize(results), "results": results}

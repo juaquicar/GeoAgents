@@ -1621,7 +1621,7 @@ The GeoAgents API exposes not only agents and runs, but also persistent memory o
 
 ## GIS credentials
 
-- `gis_db_connections[].password` is **never** returned. `has_password: true|false` is sent instead.
+- `gis_db_connections[].password` is stored encrypted and is **never** returned. `has_password: true|false` is sent instead.
 - Users who cannot manage the agent only see `alias`, `schema`, `schemas` and `is_default` for each connection.
 - On update, a connection without `password` keeps the stored one **only if** `host`, `port`, `db_name` and `user` do not change. If the target changes, the password must be sent again.
 
@@ -1689,6 +1689,22 @@ Same body. Makes one real call with that configuration, through the same path th
 ```
 
 On failure: `{"ok": false, "error": "<message of the provider>", "latency_ms": 194}`.
+
+### POST /api/llm/evals/
+
+Same body. Runs the planner evaluation suite (`evals/planner_cases.json`) with that configuration: one LLM call per case, in parallel, nothing is executed or saved. Staff only.
+
+```json
+{"ok": true, "provider": "openai", "model": "gpt-4o-mini", "duration_ms": 12918,
+ "summary": {"cases": 16, "passed": 16, "failed": 0, "pass_rate": 1.0, "latency_ms_avg": 2572,
+             "latency_ms_max": 10968, "prompt_tokens": 116105, "completion_tokens": 2597, "cached_tokens": 84444},
+ "results": [{"id": "nearby-portales", "goal": "...", "passed": true, "failures": [],
+              "tools": ["spatial.nearby"], "latency_ms": 1744}]}
+```
+
+### Model of an agent
+
+`llm_model` on an agent (empty by default) names the model its runs use, with the global provider and key.
 
 ## Result on the map (`map_selection`)
 

@@ -6,6 +6,8 @@ porque usan la clave del servidor y hacen que este llame a la URL indicada.
 """
 import time
 
+from django.conf import settings
+
 from rest_framework import permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -185,4 +187,39 @@ class LLMTestAPIView(APIView):
             "latency_ms": int((time.perf_counter() - started) * 1000),
             "prompt_tokens": usage["prompt_tokens"],
             "completion_tokens": usage["completion_tokens"],
+        })
+
+
+class LLMEvalsAPIView(APIView):
+    """
+    POST /api/llm/evals/ — pasa la suite de evaluación del planner con la
+    configuración del formulario: no si el modelo responde, sino si planifica
+    bien. Llama al LLM una vez por caso (en paralelo) y no guarda nada.
+    """
+
+    permission_classes = [StaffWritePermission]
+
+    def post(self, request):
+        from .evals import load_suite, run_suite
+
+        started = time.perf_counter()
+        try:
+            cfg = candidate_config(request.data)
+            suite = load_suite(str(settings.AGENTS_PLANNER_EVALS_PATH))
+            with llm_client.use_llm_config(cfg):
+                model = llm_client.default_model()
+                llm_client.get_llm_client()
+                report = run_suite(suite, workers=settings.AGENTS_PLANNER_EVALS_WORKERS)
+        except Exception as exc:
+            return Response({"ok": False, "error": _error_text(exc)})
+        return Response({
+            "ok": True,
+            "provider": cfg.provider,
+            "model": model,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "summary": report["summary"],
+            "results": [
+                {key: r[key] for key in ("id", "goal", "passed", "failures", "tools", "latency_ms")}
+                for r in report["results"]
+            ],
         })

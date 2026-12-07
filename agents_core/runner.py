@@ -738,6 +738,17 @@ def _append_plan_history(plan_history: List[Dict[str, Any]], plan: Dict[str, Any
 
 
 def execute_run(run: Run) -> Run:
+    # Un agente puede fijar su propio modelo; planner y synthesizer lo usan
+    # durante esta ejecución sin tocar la configuración global.
+    model = (getattr(run.agent, "llm_model", "") or "").strip()
+    if not model:
+        return _execute_run(run)
+    from agents_llm.client import use_llm_config
+    with use_llm_config(model=model):
+        return _execute_run(run)
+
+
+def _execute_run(run: Run) -> Run:
     # Inyectar el agente en el contexto GIS para que todas las tools
     # usen sus conexiones y catálogo de capas propios.
     from agents_gis.context import set_agent_context, _current_agent

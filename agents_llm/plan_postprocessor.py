@@ -4,9 +4,10 @@ Postproceso del plan del LLM.
 El plan lo decide el planner. Aquí solo se deja ejecutable:
 
   * se completan args que salen del contexto (bbox y zoom del mapa, puntos de
-    un trazado) y capas que el plan dejó sin nombrar o con un nombre inválido
+    un trazado) y la capa que el plan dejó sin nombrar
   * se acotan límites, radios y tolerancias
-  * se quitan pasos repetidos o sobre capas que no existen
+  * se quitan pasos repetidos y pasos sobre capas que no existen (no se
+    sustituyen por otra capa)
 
 Y hay una red de seguridad: si el plan no trae ningún paso que se pueda
 ejecutar, se construye uno por las palabras clave del objetivo. Las palabras
@@ -139,30 +140,26 @@ def _inject_gis_inference(
     goal: str,
     gis_layers_catalog: list | None,
 ) -> dict:
+    """
+    Pone la capa que el plan dejó sin nombrar. Una capa nombrada que no existe
+    no se sustituye por otra: ese paso se descarta, porque responder sobre una
+    capa adivinada da un resultado equivocado con apariencia de correcto.
+    """
     args = deepcopy(args or {})
     gis_layers_catalog = gis_layers_catalog or []
-    valid_layer_names = {layer.get("name") for layer in gis_layers_catalog}
-
-    def _is_valid_layer(name: str | None) -> bool:
-        return bool(name) and name in valid_layer_names
 
     if tool_name == "spatial.intersects":
-        inferred = infer_intersection_layers(goal, gis_layers_catalog)
-        if not _is_valid_layer(args.get("source_layer")):
-            args["source_layer"] = inferred.get("source_layer")
-        if not _is_valid_layer(args.get("target_layer")):
-            args["target_layer"] = inferred.get("target_layer")
-
-    elif tool_name == "spatial.nearby":
-        if not _is_valid_layer(args.get("layer")):
+        if not args.get("source_layer") or not args.get("target_layer"):
+            inferred = infer_intersection_layers(goal, gis_layers_catalog)
+            for key in ("source_layer", "target_layer"):
+                if not args.get(key):
+                    args[key] = inferred.get(key)
+    elif not args.get("layer"):
+        if tool_name == "spatial.nearby":
             args["layer"] = infer_nearby_layer(goal, gis_layers_catalog)
-
-    elif tool_name == "spatial.query_layer":
-        if not _is_valid_layer(args.get("layer")):
+        elif tool_name == "spatial.query_layer":
             args["layer"] = infer_query_layer(goal, gis_layers_catalog)
-
-    elif tool_name in {"spatial.network_trace", "spatial.route_cost", "spatial.network_service_area"}:
-        if not _is_valid_layer(args.get("layer")):
+        elif tool_name in {"spatial.network_trace", "spatial.route_cost", "spatial.network_service_area"}:
             args["layer"] = infer_network_layer(goal, gis_layers_catalog)
 
     return args

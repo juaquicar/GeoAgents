@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from agents_core.models import Agent, Run
+from agents_core.secrets import decrypt
 from agents_gis.context import _current_agent, set_agent_context
 from agents_gis.service import get_gis_schema, qualified_table, resolve_gis_alias
 
@@ -157,7 +158,7 @@ class AgentAccessApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.owned.refresh_from_db()
         stored = self.owned.gis_db_connections[0]
-        self.assertEqual(stored["password"], "s3cret")
+        self.assertEqual(decrypt(stored["password"]), "s3cret")
         self.assertEqual(stored["schema"], "catastro")
         self.assertNotIn("has_password", stored)
 

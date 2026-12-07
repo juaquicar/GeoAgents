@@ -28,6 +28,7 @@ export function app() {
       form: { provider: 'openai', api_key: '', base_url: '', model: '', effort: '' },
       models: [], modelsLoading: false, modelsError: '',
       testing: false, test: null, testedForm: '', saving: false,
+      evaluating: false, evals: null,
     },
     toolsList: [], toolSearch: '',
     layersList: [], layerSearch: '', layersAgentId: '',
@@ -620,7 +621,8 @@ export function app() {
         ? { ...agent, tool_allowlist: [...(agent.tool_allowlist||[])],
             gis_db_connections: JSON.parse(JSON.stringify(agent.gis_db_connections || [])) }
         : { name:'', system_prompt: this.t('agents.defaultSystemPrompt'),
-            profile:'investigate', is_active:true, tool_allowlist:[], gis_db_connections:[] };
+            profile:'investigate', llm_model:'', is_active:true, tool_allowlist:[], gis_db_connections:[] };
+      if (!this.llm.loaded) this.loadLlm();   // modelo global, para el campo de modelo del agente
       this.agentForm.inspecting = false;
       this.agentForm.open = true;
     },
@@ -799,6 +801,7 @@ export function app() {
         model: r.data.model || '', effort: r.data.effort || '',
       };
       this.llm.models = []; this.llm.modelsError = ''; this.llm.test = null; this.llm.testedForm = '';
+      this.llm.evals = null;
       this.llm.loaded = true;
     },
     get llmProvider() {
@@ -829,7 +832,7 @@ export function app() {
         provider: id, api_key: '', base_url: same ? (saved.base_url || '') : '',
         model: same ? (saved.model || '') : '', effort: same ? (saved.effort || '') : '',
       };
-      this.llm.models = []; this.llm.modelsError = ''; this.llm.test = null;
+      this.llm.models = []; this.llm.modelsError = ''; this.llm.test = null; this.llm.evals = null;
     },
     async loadLlmModels() {
       this.llm.modelsLoading = true; this.llm.modelsError = '';
@@ -853,6 +856,16 @@ export function app() {
         if (this.llm.test.ok) this.llm.testedForm = tested;
       } catch (e) { this.llm.test = { ok: false, error: String(e.message || e) }; }
       finally { this.llm.testing = false; }
+    },
+    // Pasa la suite del planner con la configuración del formulario.
+    async runLlmEvals() {
+      if (!confirm(this.t('llm.evalsConfirm'))) return;
+      this.llm.evaluating = true; this.llm.evals = null;
+      try {
+        const r = await this.api('POST', '/api/llm/evals/', this.llm.form);
+        this.llm.evals = r.ok ? r.data : { ok: false, error: r.data?.detail || r.data?.error || `HTTP ${r.status}` };
+      } catch (e) { this.llm.evals = { ok: false, error: String(e.message || e) }; }
+      finally { this.llm.evaluating = false; }
     },
     async saveLlm() {
       if (this.llm.testedForm !== JSON.stringify(this.llm.form) && !confirm(this.t('llm.saveUntested'))) return;

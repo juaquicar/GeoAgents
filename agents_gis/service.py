@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from django.conf import settings
 from django.db import connections, close_old_connections, transaction
 
+from agents_core.secrets import decrypt
+
 
 # ── Límites de sesión para BDs GIS de agentes ──────────────────────────────
 
@@ -115,7 +117,7 @@ def _make_agent_db_cfg(conn_cfg: dict) -> dict:
         "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": conn_cfg.get("db_name", ""),
         "USER": conn_cfg.get("user", ""),
-        "PASSWORD": conn_cfg.get("password", "") or "",
+        "PASSWORD": decrypt(conn_cfg.get("password", "") or ""),
         "HOST": conn_cfg.get("host", ""),
         "PORT": str(conn_cfg.get("port", 5432)),
         # Defaults que Django 6 no inyecta en aliases dinámicos

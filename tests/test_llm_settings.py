@@ -200,3 +200,54 @@ class LLMSettingsAPITests(APITestCase):
     def test_database_settings_can_be_switched_off(self):
         LLMSettings(provider="anthropic", api_key="k").save()
         self.assertEqual(llm_client.llm_provider(), "openai")
+
+
+@override_settings(**ENV)
+class AgentModelAndEvalsTests(APITestCase):
+    def setUp(self):
+        _reset_client(self)
+        self.staff = get_user_model().objects.create_user("boss2", password="x", is_staff=True)
+        self.client.force_authenticate(self.staff)
+
+    def test_an_agent_runs_with_its_own_model(self):
+        from agents_core import runner
+        from agents_core.models import Agent, Run
+
+        seen = []
+        with patch.object(runner, "_execute_run", lambda run: seen.append(llm_client.default_model()) or run):
+            for model in ("", "gpt-agent"):
+                agent = Agent.objects.create(name=f"m-{model}", llm_model=model)
+                runner.execute_run(Run(agent=agent, input_json={}))
+        self.assertEqual(seen, ["gpt-env", "gpt-agent"])
+        self.assertEqual(llm_client.default_model(), "gpt-env")
+
+        response = self.client.post("/api/agents/", {"name": "api", "llm_model": "gpt-x"}, format="json")
+        self.assertEqual(response.json()["llm_model"], "gpt-x")
+
+    def test_evals_run_the_suite_with_the_form_model_in_parallel(self):
+        from agents_llm import evals
+
+        suite = {"cases": [{"id": f"c{i}", "goal": f"goal {i}"} for i in range(5)]}
+        models = []
+
+        def fake_case(case, agent):
+            models.append(llm_client.default_model())
+            ok = case["id"] != "c3"
+            return {"id": case["id"], "goal": case["goal"], "passed": ok,
+                    "failures": [] if ok else ["wrong tool"], "error": "", "tools": ["spatial.summary"],
+                    "plan": [], "raw_plan": [], "latency_ms": 10,
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 5, "cached_tokens": 0}}
+
+        with patch.object(evals, "load_suite", lambda path: suite), patch.object(evals, "run_case", fake_case), \
+                patch.object(llm_client, "get_llm_client", lambda: None):
+            data = self.client.post("/api/llm/evals/", {"provider": "openai", "model": "gpt-form"}, format="json").json()
+        self.assertTrue(data["ok"], data)
+        self.assertEqual(data["model"], "gpt-form")
+        self.assertEqual(models, ["gpt-form"] * 5)             # el contexto viaja a los hilos
+        self.assertEqual([r["id"] for r in data["results"]], ["c0", "c1", "c2", "c3", "c4"])
+        self.assertEqual((data["summary"]["passed"], data["summary"]["failed"]), (4, 1))
+        self.assertEqual(data["results"][3]["failures"], ["wrong tool"])
+        self.assertNotIn("plan", data["results"][0])
+
+        self.client.force_authenticate(get_user_model().objects.create_user("plain2", password="x"))
+        self.assertEqual(self.client.post("/api/llm/evals/", {"provider": "openai"}, format="json").status_code, 403)

@@ -97,6 +97,7 @@ class AgentSerializer(serializers.ModelSerializer):
             "is_active",
             "tool_allowlist",
             "profile",
+            "llm_model",
             "created_at",
             # GIS connections & catalog
             "gis_db_connections",

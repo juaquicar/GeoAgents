@@ -5,6 +5,8 @@ Se usa al guardar un Agente (auto-inspect) y desde el management command.
 import psycopg2
 from django.db import connections, close_old_connections
 
+from agents_core.secrets import decrypt
+
 # Tipos de geometría PostGIS → geometry_kind
 _GEOM_KIND_MAP = {
     "point": "point",
@@ -123,7 +125,7 @@ def _psycopg2_connect(conn_cfg: dict):
         "port":     int(conn_cfg.get("port") or 5432),
         "dbname":   conn_cfg.get("db_name", ""),
         "user":     conn_cfg.get("user", ""),
-        "password": conn_cfg.get("password", "") or "",
+        "password": decrypt(conn_cfg.get("password", "") or ""),
         "connect_timeout": _CONNECT_TIMEOUT_S,
     }
     sslmode = (conn_cfg.get("sslmode") or "").strip()

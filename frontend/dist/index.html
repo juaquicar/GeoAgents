@@ -352,6 +352,7 @@
                     <span :class="agent.is_active ? 'bg-green-900 text-green-300' : 'bg-slate-700 text-slate-400'"
                       class="text-xs px-2 py-0.5 rounded-full" x-text="agent.is_active ? t('agents.active') : t('agents.inactive')"></span>
                     <span class="text-xs text-slate-400 bg-slate-700 px-2 py-0.5 rounded-full" x-text="agent.profile || 'default'"></span>
+                    <span x-show="agent.llm_model" class="text-xs text-indigo-200 bg-indigo-900 px-2 py-0.5 rounded-full font-mono" x-text="'🧠 ' + agent.llm_model"></span>
                   </div>
                 </div>
                 <div class="flex gap-1 shrink-0" x-show="agent.can_manage !== false">
@@ -401,6 +402,14 @@
               <label class="block text-sm text-slate-400 mb-1">System prompt</label>
               <textarea x-model="agentForm.data.system_prompt" rows="3"
                 class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:border-indigo-500 resize-none"></textarea>
+            </div>
+            <!-- Modelo LLM del agente -->
+            <div>
+              <label class="block text-sm text-slate-400 mb-1" x-text="t('agents.llmModel')"></label>
+              <input x-model="agentForm.data.llm_model" list="llm-models"
+                :placeholder="t('agents.llmModelPlaceholder', { model: llm.data?.effective_model || '…' })"
+                class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm font-mono focus:outline-hidden focus:border-indigo-500" />
+              <p class="text-xs text-slate-500 mt-1" x-text="t('agents.llmModelHint')"></p>
             </div>
             <!-- Perfil + Activo -->
             <div class="grid grid-cols-2 gap-4">
@@ -805,6 +814,49 @@
                 </template>
               </div>
             </div>
+          </section>
+
+          <!-- 4 · Evaluación del planner -->
+          <section class="bg-slate-800 border border-slate-700 rounded-xl p-5" x-show="llm.data?.can_manage">
+            <h3 class="text-sm font-semibold mb-1"><span class="text-indigo-400">4 ·</span> <span x-text="t('llm.evals')"></span></h3>
+            <p class="text-xs text-slate-400 mb-3" x-text="t('llm.evalsHint')"></p>
+            <div class="flex items-start gap-4">
+              <button type="button" @click="runLlmEvals()" :disabled="!llmCanCall || llm.evaluating"
+                class="bg-slate-700 hover:bg-slate-600 text-sm px-4 py-2 rounded-lg shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                <span x-show="!llm.evaluating" x-text="'🎯 ' + t('llm.evalsRun')"></span>
+                <span x-show="llm.evaluating" class="animate-pulse" x-text="t('llm.evalsRunning')"></span>
+              </button>
+              <div class="text-sm min-w-0 flex-1">
+                <template x-if="llm.evals?.ok">
+                  <div>
+                    <div :class="llm.evals.summary.failed ? 'text-amber-300' : 'text-emerald-400'"
+                      x-text="t('llm.evalsSummary', { passed: llm.evals.summary.passed, cases: llm.evals.summary.cases, model: llm.evals.model })"></div>
+                    <div class="text-xs text-slate-400 mt-0.5"
+                      x-text="t('llm.evalsStats', { avg: llm.evals.summary.latency_ms_avg, max: llm.evals.summary.latency_ms_max, input: llm.evals.summary.prompt_tokens.toLocaleString(lang), output: llm.evals.summary.completion_tokens.toLocaleString(lang) })"></div>
+                  </div>
+                </template>
+                <template x-if="llm.evals && !llm.evals.ok">
+                  <pre class="text-xs whitespace-pre-wrap break-words text-red-300/90 font-mono" x-text="'✗ ' + llm.evals.error"></pre>
+                </template>
+              </div>
+            </div>
+            <template x-if="llm.evals?.ok">
+              <div class="mt-3 border border-slate-700 rounded-lg divide-y divide-slate-700/70 max-h-80 overflow-y-auto">
+                <template x-for="r in llm.evals.results" :key="r.id">
+                  <div class="px-3 py-1.5 text-xs">
+                    <div class="flex items-center gap-2">
+                      <span :class="r.passed ? 'text-emerald-400' : 'text-red-400'" x-text="r.passed ? '✓' : '✗'"></span>
+                      <span class="font-mono text-slate-200 shrink-0" x-text="r.id"></span>
+                      <span class="text-slate-500 truncate" x-text="r.goal" :title="r.goal"></span>
+                      <span class="ml-auto font-mono text-slate-500 shrink-0" x-text="(r.tools.join(' → ') || '—') + ' · ' + r.latency_ms + ' ms'"></span>
+                    </div>
+                    <template x-for="f in r.failures" :key="f">
+                      <div class="pl-5 text-red-300/90" x-text="f"></div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+            </template>
           </section>
 
           <div class="flex items-center gap-3" x-show="llm.data?.can_manage">
