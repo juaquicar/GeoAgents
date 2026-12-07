@@ -358,16 +358,13 @@ This is one of the key pieces of the framework.
 
 Responsibilities:
 
-* fill in missing parameters
-* inject `bbox` or `zoom` where appropriate
-* inject `trace_context` where appropriate
-* infer GIS layers automatically
-* correct or normalize arguments
-* apply heuristic rules
-* remove redundancy
-* adapt the plan to the agent's profile
+* fill in arguments that come from the context: `bbox` and `zoom` of the map, the points of `trace_context`
+* infer a GIS layer when the plan leaves it out or names one that does not exist
+* clamp limits, radii and tolerances
+* drop repeated steps and steps on unknown layers
+* complete a network step the plan already has (missing points, default criteria)
 
-In its current state, this layer is critical for the user's actual intent to reach the right tool with consistent arguments.
+The plan is the planner's decision: keywords of the goal never add, remove or replace steps of a usable plan. They are only a safety net: when the plan has no step that can run, one default step is built from the goal (intersection, route, service area, proximity, layer listing or general summary).
 
 ## synthesizer
 

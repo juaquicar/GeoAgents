@@ -309,7 +309,7 @@ python manage.py eval_planner --min-pass-rate 0.9   # calls the configured LLM
 * **The worker queue is simple.** It is a table polled by the workers: fine for tens of runs per minute, not a replacement for a full job system with priorities or scheduling.
 * **Network tools load the segments of the requested extent into memory.** They work well on district-sized networks; very large graphs need a pgRouting backend, which is on the roadmap.
 * **The viewer is a reference client**, not a product UI.
-* **Goal heuristics know English and Spanish.** The keyword hints that seed the planner only recognise those two languages; goals in other languages rely on the LLM alone.
+* **Goal heuristics know English and Spanish.** The keyword hints that seed the planner, and the fallback step built when the LLM returns a plan with nothing to run, only recognise those two languages; goals in other languages rely on the LLM alone.
 
 ## Documentation
 

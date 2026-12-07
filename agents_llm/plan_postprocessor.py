@@ -1,3 +1,17 @@
+"""
+Postproceso del plan del LLM.
+
+El plan lo decide el planner. Aquí solo se deja ejecutable:
+
+  * se completan args que salen del contexto (bbox y zoom del mapa, puntos de
+    un trazado) y capas que el plan dejó sin nombrar o con un nombre inválido
+  * se acotan límites, radios y tolerancias
+  * se quitan pasos repetidos o sobre capas que no existen
+
+Y hay una red de seguridad: si el plan no trae ningún paso que se pueda
+ejecutar, se construye uno por las palabras clave del objetivo. Las palabras
+clave nunca añaden, quitan ni sustituyen pasos de un plan utilizable.
+"""
 from copy import deepcopy
 
 from agents_gis.inference import (
@@ -6,6 +20,11 @@ from agents_gis.inference import (
     infer_query_layer,
     infer_network_layer,
 )
+
+_LAYER_ARG_TOOLS = {
+    "spatial.query_layer", "spatial.nearby", "spatial.network_trace",
+    "spatial.route_cost", "spatial.network_service_area",
+}
 
 
 def normalize_plan(
@@ -19,65 +38,50 @@ def normalize_plan(
     goal = (payload.get("goal") or "").lower()
     map_context = payload.get("map_context") or {}
     trace_context = payload.get("trace_context") or {}
-    profile = agent_profile or "compact"
     gis_layers_catalog = gis_layers_catalog or []
-    execution_context = execution_context or {}
+    valid_names = {layer.get("name") for layer in gis_layers_catalog}
+    bbox = map_context.get("bbox")
 
     plan = deepcopy(plan)
-    steps = plan.get("steps", [])
+    steps = []
+    seen = set()
 
-    normalized_steps = []
-    seen_tool_signatures = set()
-
-    for step in steps:
-        step_type = step.get("type")
-
-        if step_type != "tool":
-            normalized_steps.append(step)
+    for step in plan.get("steps", []):
+        if step.get("type") == "final":
+            continue
+        if step.get("type") != "tool":
+            steps.append(step)
             continue
 
         name = step.get("name", "")
-        args = step.get("args") or {}
-
-        args = _inject_map_context(name, args, map_context, trace_context)
+        args = _inject_map_context(name, step.get("args") or {}, map_context, trace_context)
         args = _inject_gis_inference(name, args, goal, gis_layers_catalog)
         args = _normalize_tool_args(name, args)
 
-        # Descartar steps con capas requeridas inválidas tras la inferencia
-        if name == "spatial.intersects":
-            valid_names = {l.get("name") for l in gis_layers_catalog}
-            if args.get("source_layer") not in valid_names or args.get("target_layer") not in valid_names:
-                continue
-        if name in {"spatial.query_layer", "spatial.nearby", "spatial.network_trace",
-                    "spatial.route_cost", "spatial.network_service_area"}:
-            valid_names = {l.get("name") for l in gis_layers_catalog}
-            if args.get("layer") is not None and args.get("layer") not in valid_names:
-                continue
-
-        signature = _tool_signature(name, args)
-        if signature in seen_tool_signatures:
+        # Un paso sobre una capa que no existe (ni tras la inferencia) no se puede ejecutar.
+        if name == "spatial.intersects" and not (
+            args.get("source_layer") in valid_names and args.get("target_layer") in valid_names
+        ):
             continue
-        seen_tool_signatures.add(signature)
+        if name in _LAYER_ARG_TOOLS and args.get("layer") is not None and args.get("layer") not in valid_names:
+            continue
 
         step["args"] = args
-        normalized_steps.append(step)
+        step = _complete_network_step(step, bbox, trace_context)
 
-    normalized_steps = _apply_gis_goal_rules(
-        normalized_steps,
-        goal,
-        map_context,
-        trace_context,
-        profile=profile,
-        gis_layers_catalog=gis_layers_catalog,
-        execution_context=execution_context,
-    )
+        signature = _tool_signature(name, step["args"])
+        if signature in seen:
+            continue
+        seen.add(signature)
+        steps.append(step)
 
-    normalized_steps = _remove_redundant_steps(normalized_steps)
+    if not any(s.get("type") == "tool" and _step_is_usable(s) for s in steps):
+        fallback = _fallback_step(goal, map_context, trace_context, agent_profile or "compact", gis_layers_catalog)
+        if fallback:
+            # Los pasos de tool que había no se podían ejecutar: se sustituyen.
+            steps = [s for s in steps if s.get("type") != "tool"] + [fallback]
 
-    non_final = [s for s in normalized_steps if s.get("type") != "final"]
-    normalized_steps = non_final + [{"type": "final"}]
-
-    plan["steps"] = normalized_steps
+    plan["steps"] = _remove_redundant_steps(steps)
     return plan
 
 
@@ -241,825 +245,164 @@ def _normalize_tool_args(tool_name: str, args: dict) -> dict:
     return args
 
 
-def _is_compact(profile: str) -> bool:
-    return profile == "compact"
-
-
-def _is_rich(profile: str) -> bool:
-    return profile == "rich"
-
-
-def _is_investigate(profile: str) -> bool:
-    return profile == "investigate"
-
-
-def _step_has_required_intersects_args(step: dict) -> bool:
-    if step.get("type") != "tool" or step.get("name") != "spatial.intersects":
-        return False
-    args = step.get("args") or {}
-    return bool(args.get("source_layer")) and bool(args.get("target_layer"))
-
-
-def _step_has_required_nearby_args(step: dict) -> bool:
-    if step.get("type") != "tool" or step.get("name") != "spatial.nearby":
-        return False
-    args = step.get("args") or {}
-    return bool(args.get("layer")) and bool(args.get("point"))
-
-
-def _step_has_required_query_layer_args(step: dict) -> bool:
-    if step.get("type") != "tool" or step.get("name") != "spatial.query_layer":
-        return False
-    args = step.get("args") or {}
-    return bool(args.get("layer"))
-
-
 def _is_valid_lonlat_point(point: dict | None) -> bool:
-    if not isinstance(point, dict):
-        return False
-    if point.get("lon") is None or point.get("lat") is None:
-        return False
-    return True
+    return isinstance(point, dict) and point.get("lon") is not None and point.get("lat") is not None
 
 
-def _step_has_required_network_trace_args(step: dict) -> bool:
-    if step.get("type") != "tool":
-        return False
-    if step.get("name") != "spatial.network_trace":
-        return False
-
-    args = step.get("args") or {}
-    has_layer = bool(args.get("layer"))
-    has_start = _is_valid_lonlat_point(args.get("start_point"))
-    has_end = _is_valid_lonlat_point(args.get("end_point"))
-
-    return has_layer and has_start and has_end
+def _has_route_args(args: dict) -> bool:
+    return (
+        bool(args.get("layer"))
+        and _is_valid_lonlat_point(args.get("start_point"))
+        and _is_valid_lonlat_point(args.get("end_point"))
+    )
 
 
-def _step_has_required_route_cost_args(step: dict) -> bool:
-    if step.get("type") != "tool":
-        return False
-    if step.get("name") != "spatial.route_cost":
-        return False
+# Args sin los que la tool no puede ejecutarse. Una tool que no está aquí se
+# da por utilizable: sus args los comprueba ella misma.
+_REQUIRED_ARGS_CHECKS = {
+    "spatial.intersects": lambda a: bool(a.get("source_layer")) and bool(a.get("target_layer")),
+    "spatial.nearby": lambda a: bool(a.get("layer")) and bool(a.get("point")),
+    "spatial.query_layer": lambda a: bool(a.get("layer")),
+    "spatial.network_trace": _has_route_args,
+    "spatial.route_cost": _has_route_args,
+    "spatial.network_service_area": lambda a: bool(a.get("layer")) and _is_valid_lonlat_point(a.get("origin_point")),
+}
 
-    args = step.get("args") or {}
-    has_layer = bool(args.get("layer"))
-    has_start = _is_valid_lonlat_point(args.get("start_point"))
-    has_end = _is_valid_lonlat_point(args.get("end_point"))
+_SERVICE_AREA_PATHS = {
+    "data.reachable",
+    "data.reachable_segment_count",
+    "data.reachable_node_count",
+    "data.total_reachable_length_m",
+}
 
-    return has_layer and has_start and has_end
-
-
-def _step_has_required_network_service_area_args(step: dict) -> bool:
-    if step.get("type") != "tool":
-        return False
-    if step.get("name") != "spatial.network_service_area":
-        return False
-
-    args = step.get("args") or {}
-    has_layer = bool(args.get("layer"))
-    has_origin = _is_valid_lonlat_point(args.get("origin_point"))
-
-    return has_layer and has_origin
-
-
-def _enrich_existing_network_trace_step(
-    step: dict,
-    bbox: dict | None,
-    trace_context: dict | None,
-    inferred_layer: str | None,
-) -> dict:
-    step = deepcopy(step)
-    args = deepcopy(step.get("args") or {})
-    trace_context = trace_context or {}
-
-    start_point = args.get("start_point") or trace_context.get("start_point") or _bbox_corner_start(bbox)
-    end_point = args.get("end_point") or trace_context.get("end_point") or _bbox_corner_end(bbox)
-
-    if not args.get("layer") and inferred_layer:
-        args["layer"] = inferred_layer
-    if "bbox" not in args and bbox:
-        args["bbox"] = bbox
-    if "start_point" not in args and start_point:
-        args["start_point"] = start_point
-    if "end_point" not in args and end_point:
-        args["end_point"] = end_point
-    if "include_geom" not in args:
-        args["include_geom"] = True
-    if "max_snap_distance_m" not in args:
-        args["max_snap_distance_m"] = 250.0
-
-    step["args"] = _normalize_tool_args("spatial.network_trace", args)
-    step["required"] = True
-    step["on_fail"] = "continue"
-    step["can_replan"] = True
-    step["hypothesis"] = (step.get("hypothesis") or "").strip() or "Existe una ruta de red válida entre los puntos especificados."
-    step["verification_target"] = (step.get("verification_target") or "").strip() or "Comprobar si se ha encontrado una ruta."
-    step["success_criteria"] = step.get("success_criteria") or {"path": "data.path_found", "equals": True}
-    step["depends_on"] = step.get("depends_on") or []
-
-    return step
-
-
-def _enrich_existing_route_cost_step(
-    step: dict,
-    bbox: dict | None,
-    trace_context: dict | None,
-    inferred_layer: str | None,
-) -> dict:
-    step = deepcopy(step)
-    args = deepcopy(step.get("args") or {})
-    trace_context = trace_context or {}
-
-    start_point = args.get("start_point") or trace_context.get("start_point") or _bbox_corner_start(bbox)
-    end_point = args.get("end_point") or trace_context.get("end_point") or _bbox_corner_end(bbox)
-
-    if not args.get("layer") and inferred_layer:
-        args["layer"] = inferred_layer
-    if "bbox" not in args and bbox:
-        args["bbox"] = bbox
-    if "start_point" not in args and start_point:
-        args["start_point"] = start_point
-    if "end_point" not in args and end_point:
-        args["end_point"] = end_point
-    if "metric" not in args:
-        args["metric"] = "cost"
-    if "include_geom" not in args:
-        args["include_geom"] = True
-    if "max_snap_distance_m" not in args:
-        args["max_snap_distance_m"] = 250.0
-
-    step["args"] = _normalize_tool_args("spatial.route_cost", args)
-    step["required"] = True
-    step["on_fail"] = "continue"
-    step["can_replan"] = True
-    step["hypothesis"] = (step.get("hypothesis") or "").strip() or "Se puede calcular una ruta de red con coste entre los puntos especificados."
-    step["verification_target"] = (step.get("verification_target") or "").strip() or "Comprobar si se ha calculado una ruta con coste."
-    step["success_criteria"] = step.get("success_criteria") or {"path": "data.total_cost", "gt": 0}
-    step["depends_on"] = step.get("depends_on") or []
-
-    return step
-
-
-def _enrich_existing_network_service_area_step(
-    step: dict,
-    bbox: dict | None,
-    inferred_layer: str | None,
-) -> dict:
-    step = deepcopy(step)
-    args = deepcopy(step.get("args") or {})
-
-    if not args.get("layer") and inferred_layer:
-        args["layer"] = inferred_layer
-    if "bbox" not in args and bbox:
-        args["bbox"] = bbox
-    if "origin_point" not in args:
-        args["origin_point"] = _bbox_center(bbox)
-    if "metric" not in args:
-        args["metric"] = "cost"
-    if "include_geom" not in args:
-        args["include_geom"] = True
-    if "max_snap_distance_m" not in args:
-        args["max_snap_distance_m"] = 250.0
-
-    step["args"] = args
-    step["required"] = True
-    step["on_fail"] = "continue"
-    step["can_replan"] = True
-    step["hypothesis"] = (step.get("hypothesis") or "").strip() or "El área de cobertura de red es calculable desde el origen especificado."
-    step["verification_target"] = (step.get("verification_target") or "").strip() or "Comprobar si se ha calculado el área de servicio."
-    # Forzamos el criterio correcto: el LLM tiende a inventar paths como
-    # "data.area" que no existen. El único campo fiable es "data.reachable".
-    valid_service_area_paths = {
-        "data.reachable",
-        "data.reachable_segment_count",
-        "data.reachable_node_count",
-        "data.total_reachable_length_m",
-    }
-    existing_criteria = step.get("success_criteria") or {}
-    if not existing_criteria or existing_criteria.get("path") not in valid_service_area_paths:
-        step["success_criteria"] = {"path": "data.reachable", "equals": True}
-    else:
-        step["success_criteria"] = existing_criteria
-    step["depends_on"] = step.get("depends_on") or []
-
-    return step
-
-
-def _was_tool_attempted(execution_context: dict | None, tool_name: str) -> bool:
-    execution_context = execution_context or {}
-
-    for step in execution_context.get("executed_steps", []) or []:
-        if step.get("type") == "tool" and step.get("name") == tool_name:
-            return True
-
-    for step in execution_context.get("previous_plan_steps", []) or []:
-        if step.get("type") == "tool" and step.get("name") == tool_name:
-            return True
-
-    return False
+_NETWORK_DEFAULTS = {
+    "spatial.network_trace": ("A network route joins the two points", {"path": "data.path_found", "equals": True}),
+    "spatial.route_cost": ("A network route with a cost can be computed between the two points",
+                           {"path": "data.total_cost", "gt": 0}),
+    "spatial.network_service_area": ("The network is reachable from the origin",
+                                     {"path": "data.reachable", "equals": True}),
+}
 
 
 def _step_is_usable(step: dict) -> bool:
     """Un paso de tool con los args que su tool necesita para ejecutarse."""
     checker = _REQUIRED_ARGS_CHECKS.get(step.get("name"))
-    return checker(step) if checker else True
+    return checker(step.get("args") or {}) if checker else True
 
 
-def _rule_applies(tool_steps: list, rule_tool: str) -> bool:
+def _complete_network_step(step: dict, bbox: dict | None, trace_context: dict) -> dict:
     """
-    La regla de `rule_tool` puede actuar si el plan no trae ya un paso
-    utilizable de otra tool. Las tools de contexto general no cuentan: son las
-    que las reglas sustituyen o acompañan.
+    Deja ejecutable un paso de red que el plan ya trae: sin puntos, la ruta va
+    de esquina a esquina de la vista y el área de servicio sale de su centro.
     """
-    neutral = {rule_tool, "spatial.context_pack", "spatial.summary"}
-    for step in tool_steps:
-        name = str(step.get("name") or "")
-        if name in neutral or name.startswith("utils."):
-            continue
-        if _step_is_usable(step):
-            return False
-    return True
+    name = step.get("name")
+    if name not in _NETWORK_DEFAULTS:
+        return step
+
+    args = step["args"]
+    if name == "spatial.network_service_area":
+        if not _is_valid_lonlat_point(args.get("origin_point")) and bbox:
+            args["origin_point"] = _bbox_center(bbox)
+        args.setdefault("include_geom", True)
+        args.setdefault("max_snap_distance_m", 250.0)
+    elif bbox:
+        if not args.get("start_point"):
+            args["start_point"] = _bbox_corner_start(bbox)
+        if not args.get("end_point"):
+            args["end_point"] = _bbox_corner_end(bbox)
+    if name != "spatial.network_trace":
+        args.setdefault("metric", "cost")
+
+    hypothesis, criteria = _NETWORK_DEFAULTS[name]
+    if not (step.get("hypothesis") or "").strip():
+        step["hypothesis"] = hypothesis
+    existing = step.get("success_criteria") or {}
+    # El LLM tiende a inventar paths como "data.area" para el área de servicio.
+    if not existing or (name == "spatial.network_service_area" and existing.get("path") not in _SERVICE_AREA_PATHS):
+        step["success_criteria"] = dict(criteria)
+    return step
 
 
-_REQUIRED_ARGS_CHECKS = {
-    "spatial.intersects": _step_has_required_intersects_args,
-    "spatial.nearby": _step_has_required_nearby_args,
-    "spatial.query_layer": _step_has_required_query_layer_args,
-    "spatial.network_trace": _step_has_required_network_trace_args,
-    "spatial.route_cost": _step_has_required_route_cost_args,
-    "spatial.network_service_area": _step_has_required_network_service_area_args,
-}
-
-
-# Tools sobre las que saben decidir las reglas por objetivo.
-_GOAL_RULE_TOOLS = {
-    "spatial.intersects",
-    "spatial.nearby",
-    "spatial.query_layer",
-    "spatial.context_pack",
-    "spatial.summary",
-    "spatial.network_trace",
-    "spatial.route_cost",
-    "spatial.network_service_area",
-}
-
-
-def _apply_gis_goal_rules(
-    steps: list,
+def _fallback_step(
     goal: str,
     map_context: dict,
-    trace_context: dict | None = None,
-    profile: str = "compact",
-    gis_layers_catalog: list | None = None,
-    execution_context: dict | None = None,
-) -> list:
-    goal = (goal or "").lower()
-    trace_context = trace_context or {}
-    gis_layers_catalog = gis_layers_catalog or []
-    execution_context = execution_context or {}
-
-    tool_steps = [s for s in steps if s.get("type") == "tool"]
-    has_context_pack = any(s.get("name") == "spatial.context_pack" for s in tool_steps)
-
+    trace_context: dict,
+    profile: str,
+    gis_layers_catalog: list,
+) -> dict | None:
+    """
+    Paso por defecto para un plan sin nada ejecutable, según las palabras clave
+    del objetivo. None si el objetivo no dice lo bastante o falta contexto.
+    """
     bbox = map_context.get("bbox")
-    zoom = map_context.get("zoom")
 
-    is_route_cost_goal = _goal_is_route_cost(goal)
-    is_network_trace_goal = _goal_is_network_trace(goal)
+    def step(tool: str, args: dict) -> dict:
+        new = {"id": "s1", "type": "tool", "name": tool, "args": _normalize_tool_args(tool, args), "required": True}
+        if tool in _NETWORK_DEFAULTS:
+            new["hypothesis"], new["success_criteria"] = _NETWORK_DEFAULTS[tool][0], dict(_NETWORK_DEFAULTS[tool][1])
+            new["can_replan"] = True
+        return new
 
-    # Las reglas de abajo deciden por palabras clave del objetivo y solo conocen
-    # un puñado de tools. Si el planner ya eligió una tool más específica
-    # (count_within, nearest_neighbor, aggregate...), su plan se respeta: las
-    # reglas lo sustituirían por la tool genérica que les suena ("dentro de" →
-    # intersects, "cercana" → nearby).
-    if any(
-        s.get("name") not in _GOAL_RULE_TOOLS and not str(s.get("name") or "").startswith("utils.")
-        for s in tool_steps
-    ):
-        return steps
-
-    # Una regla solo actúa si el planner no eligió ya otra tool utilizable: una
-    # palabra del objetivo ("within 60 m of a point", "qué hay cerca de X") no
-    # basta para añadir pasos ni para quitar los que el plan necesita.
-    def applies(rule_tool: str) -> bool:
-        return _rule_applies(tool_steps, rule_tool)
-
-    # 1) INTERSECTION
-    if _goal_is_intersection(goal) and applies("spatial.intersects"):
-        valid_steps = [s for s in tool_steps if _step_has_required_intersects_args(s)]
-        has_valid = len(valid_steps) > 0
-
-        if has_valid:
-            if _is_compact(profile):
-                return _keep_only_tools(steps, {"spatial.intersects"})
-            if _is_rich(profile):
-                if _goal_requests_general_context(goal):
-                    return _prefer_primary_plus_optional(
-                        steps,
-                        primary={"spatial.intersects"},
-                        secondary={"spatial.context_pack"},
-                    )
-                return _keep_only_tools(steps, {"spatial.intersects"})
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
+    if _goal_is_intersection(goal):
         inferred = infer_intersection_layers(goal, gis_layers_catalog)
-        source_layer = inferred.get("source_layer")
-        target_layer = inferred.get("target_layer")
+        if inferred.get("source_layer") and inferred.get("target_layer"):
+            return step("spatial.intersects", {
+                "source_layer": inferred["source_layer"], "target_layer": inferred["target_layer"],
+                "limit": 20, **({"bbox": bbox} if bbox else {}),
+            })
+        return None
 
-        new_step = {
-            "type": "tool",
-            "name": "spatial.intersects",
-            "args": {
-                "source_layer": source_layer,
-                "target_layer": target_layer,
-                "bbox": bbox,
-                "limit": 20,
-            },
-            "required": bool(source_layer and target_layer and _is_compact(profile)),
-        }
+    is_route_cost = _goal_is_route_cost(goal)
+    if is_route_cost or _goal_is_network_trace(goal):
+        layer = infer_network_layer(goal, gis_layers_catalog)
+        start = trace_context.get("start_point") or (_bbox_corner_start(bbox) if bbox else None)
+        end = trace_context.get("end_point") or (_bbox_corner_end(bbox) if bbox else None)
+        if not (layer and start and end):
+            return None
+        return step("spatial.route_cost" if is_route_cost else "spatial.network_trace", {
+            "layer": layer, "start_point": start, "end_point": end,
+            **({"metric": "cost"} if is_route_cost else {}), **({"bbox": bbox} if bbox else {}),
+        })
 
-        if _is_compact(profile):
-            if source_layer and target_layer:
-                return [new_step, {"type": "final"}]
-            return steps
+    if _goal_is_network_service_area(goal):
+        layer = infer_network_layer(goal, gis_layers_catalog)
+        if not (layer and bbox):
+            return None
+        return step("spatial.network_service_area", {
+            "layer": layer, "origin_point": _bbox_center(bbox), "metric": "cost",
+            "include_geom": True, "max_snap_distance_m": 250.0, "bbox": bbox,
+        })
 
-        steps = _insert_before_final(steps, new_step)
-        if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-            steps = _insert_before_final(
-                steps,
-                _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-            )
-        return steps
+    if _goal_is_nearby(goal):
+        layer = infer_nearby_layer(goal, gis_layers_catalog)
+        if not (layer and bbox):
+            return None
+        return step("spatial.nearby", {"layer": layer, "point": _bbox_center(bbox), "radius_m": 250, "limit": 10})
 
-    # 2) NETWORK TRACE
-    if is_network_trace_goal and not is_route_cost_goal and applies("spatial.network_trace"):
-        inferred_layer = infer_network_layer(goal, gis_layers_catalog)
-        valid_steps = [s for s in tool_steps if _step_has_required_network_trace_args(s)]
-        # También considerar steps de network_trace que existen pero sin puntos completos
-        partial_trace_steps = [
-            s for s in tool_steps
-            if s.get("name") == "spatial.network_trace" and s not in valid_steps
-        ]
-        has_valid = len(valid_steps) > 0
+    if _goal_is_layer_exploration(goal):
+        layer = infer_query_layer(goal, gis_layers_catalog)
+        if not layer:
+            return None
+        return step("spatial.query_layer", {"layer": layer, "limit": 50, **({"bbox": bbox} if bbox else {})})
 
-        if has_valid:
-            steps = [
-                _enrich_existing_network_trace_step(s, bbox, trace_context, inferred_layer)
-                if s.get("type") == "tool" and s.get("name") == "spatial.network_trace"
-                else s
-                for s in steps
-            ]
+    if _goal_is_general_summary(goal) and bbox:
+        return step("spatial.context_pack", {
+            "bbox": bbox, "zoom": map_context.get("zoom"),
+            "profile": "compact" if profile == "compact" else "rich",
+        })
 
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
-        start_point = trace_context.get("start_point") or _bbox_corner_start(bbox)
-        end_point = trace_context.get("end_point") or _bbox_corner_end(bbox)
-
-        if not (start_point and end_point):
-            return steps
-
-        # Si el LLM ya puso un step de network_trace (aunque incompleto), enriquecerlo
-        # en lugar de descartarlo — así preservamos el resto del plan (p.ej. nearby).
-        if partial_trace_steps:
-            steps = [
-                _enrich_existing_network_trace_step(s, bbox, trace_context, inferred_layer)
-                if s.get("type") == "tool" and s.get("name") == "spatial.network_trace"
-                else s
-                for s in steps
-            ]
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
-        new_step = {
-            "type": "tool",
-            "name": "spatial.network_trace",
-            "args": {
-                "layer": inferred_layer,
-                "start_point": start_point,
-                "end_point": end_point,
-                "include_geom": True,
-                "max_snap_distance_m": 250.0,
-                **({"bbox": bbox} if bbox else {}),
-            },
-            "required": bool(inferred_layer and start_point and end_point),
-            "on_fail": "continue",
-            "can_replan": True,
-            "hypothesis": "Existe una ruta de red válida entre los puntos especificados.",
-            "verification_target": "Comprobar si se ha encontrado una ruta.",
-            "success_criteria": {"path": "data.path_found", "equals": True},
-        }
-
-        if _is_compact(profile):
-            if inferred_layer and start_point and end_point:
-                return [new_step, {"type": "final"}]
-            return steps
-
-        steps = _insert_before_final(steps, new_step)
-        if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-            steps = _insert_before_final(
-                steps,
-                _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-            )
-        return steps
-
-    # 3) ROUTE COST
-    if is_route_cost_goal and applies("spatial.route_cost"):
-        inferred_layer = infer_network_layer(goal, gis_layers_catalog)
-        valid_steps = [s for s in tool_steps if _step_has_required_route_cost_args(s)]
-        has_valid = len(valid_steps) > 0
-
-        if has_valid:
-            steps = [
-                _enrich_existing_route_cost_step(s, bbox, trace_context, inferred_layer)
-                if s.get("type") == "tool" and s.get("name") == "spatial.route_cost"
-                else s
-                for s in steps
-            ]
-
-            # Si el objetivo es de coste, pero aún no existe network_trace y no se había intentado antes,
-            # en perfiles no compactos lo añadimos como apoyo/fallback explícito.
-            has_network_trace_step = any(
-                s.get("type") == "tool" and s.get("name") == "spatial.network_trace"
-                for s in steps
-            )
-            network_trace_was_attempted = _was_tool_attempted(execution_context, "spatial.network_trace")
-
-            if (
-                not _is_compact(profile)
-                and not has_network_trace_step
-                and not network_trace_was_attempted
-            ):
-                start_point = trace_context.get("start_point") or _bbox_corner_start(bbox)
-                end_point = trace_context.get("end_point") or _bbox_corner_end(bbox)
-
-                if inferred_layer and start_point and end_point:
-                    steps = _insert_before_final(
-                        steps,
-                        {
-                            "type": "tool",
-                            "name": "spatial.network_trace",
-                            "args": {
-                                "layer": inferred_layer,
-                                "start_point": start_point,
-                                "end_point": end_point,
-                                "include_geom": True,
-                                "max_snap_distance_m": 250.0,
-                                **({"bbox": bbox} if bbox else {}),
-                            },
-                            "required": False,
-                            "on_fail": "continue",
-                            "can_replan": False,
-                            "hypothesis": "Existe una ruta de red válida entre los puntos especificados.",
-                            "verification_target": "Comprobar si se ha encontrado una ruta.",
-                            "success_criteria": {"path": "data.path_found", "equals": True},
-                        },
-                    )
-
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
-        start_point = trace_context.get("start_point") or _bbox_corner_start(bbox)
-        end_point = trace_context.get("end_point") or _bbox_corner_end(bbox)
-
-        if not (start_point and end_point):
-            return steps
-
-        new_step = {
-            "type": "tool",
-            "name": "spatial.route_cost",
-            "args": {
-                "layer": inferred_layer,
-                "start_point": start_point,
-                "end_point": end_point,
-                "metric": "cost",
-                "include_geom": True,
-                "max_snap_distance_m": 250.0,
-                **({"bbox": bbox} if bbox else {}),
-            },
-            "required": bool(inferred_layer and start_point and end_point),
-            "on_fail": "continue",
-            "can_replan": True,
-            "hypothesis": "Se puede calcular una ruta de red con coste entre los puntos especificados.",
-            "verification_target": "Comprobar si se ha calculado una ruta con coste.",
-            "success_criteria": {"path": "data.total_cost", "gt": 0},
-        }
-
-        if _is_compact(profile):
-            if inferred_layer and start_point and end_point:
-                return [new_step, {"type": "final"}]
-            return steps
-
-        steps = _insert_before_final(steps, new_step)
-
-        # En perfiles no compactos, añadimos network_trace solo si no se intentó ya.
-        if not _was_tool_attempted(execution_context, "spatial.network_trace"):
-            steps = _insert_before_final(
-                steps,
-                {
-                    "type": "tool",
-                    "name": "spatial.network_trace",
-                    "args": {
-                        "layer": inferred_layer,
-                        "start_point": start_point,
-                        "end_point": end_point,
-                        "include_geom": True,
-                        "max_snap_distance_m": 250.0,
-                        **({"bbox": bbox} if bbox else {}),
-                    },
-                    "required": False if _is_rich(profile) else True,
-                    "on_fail": "continue",
-                    "can_replan": True,
-                    "hypothesis": "Existe una ruta de red válida entre los puntos especificados.",
-                    "verification_target": "Comprobar si se ha encontrado una ruta.",
-                    "success_criteria": {"path": "data.path_found", "equals": True},
-                },
-            )
-
-        if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-            steps = _insert_before_final(
-                steps,
-                _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-            )
-        return steps
-
-    # 4) NETWORK SERVICE AREA
-    if _goal_is_network_service_area(goal) and applies("spatial.network_service_area"):
-        inferred_layer = infer_network_layer(goal, gis_layers_catalog)
-        valid_steps = [s for s in tool_steps if _step_has_required_network_service_area_args(s)]
-        has_valid = len(valid_steps) > 0
-
-        if has_valid:
-            steps = [
-                _enrich_existing_network_service_area_step(s, bbox, inferred_layer)
-                if s.get("type") == "tool" and s.get("name") == "spatial.network_service_area"
-                else s
-                for s in steps
-            ]
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
-        origin_point = _bbox_center(bbox)
-        new_step = {
-            "type": "tool",
-            "name": "spatial.network_service_area",
-            "args": {
-                "layer": inferred_layer,
-                "origin_point": origin_point,
-                "metric": "cost",
-                "include_geom": True,
-                "max_snap_distance_m": 250.0,
-                **({"bbox": bbox} if bbox else {}),
-            },
-            "required": bool(inferred_layer),
-            "on_fail": "continue",
-            "can_replan": True,
-            "hypothesis": "El área de cobertura de red es calculable desde el origen especificado.",
-            "verification_target": "Comprobar si se ha calculado el área de servicio.",
-            "success_criteria": {"path": "data.reachable", "equals": True},
-        }
-
-        if _is_compact(profile):
-            if inferred_layer:
-                return [new_step, {"type": "final"}]
-            return steps
-
-        steps = _insert_before_final(steps, new_step)
-        if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-            steps = _insert_before_final(
-                steps,
-                _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-            )
-        return steps
-
-    # 5) NEARBY  (era 4)
-    if _goal_is_nearby(goal) and applies("spatial.nearby"):
-        valid_steps = [s for s in tool_steps if _step_has_required_nearby_args(s)]
-        has_valid = len(valid_steps) > 0
-
-        if has_valid:
-            if _is_compact(profile):
-                return _keep_only_tools(steps, {"spatial.nearby"})
-            if _is_rich(profile):
-                if _goal_requests_general_context(goal):
-                    return _prefer_primary_plus_optional(
-                        steps,
-                        primary={"spatial.nearby"},
-                        secondary={"spatial.context_pack"},
-                    )
-                return _keep_only_tools(steps, {"spatial.nearby"})
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
-        inferred_layer = infer_nearby_layer(goal, gis_layers_catalog)
-
-        new_step = {
-            "type": "tool",
-            "name": "spatial.nearby",
-            "args": {
-                "layer": inferred_layer,
-                "point": _bbox_center(bbox) if bbox else {"lon": 0.0, "lat": 0.0},
-                "radius_m": 250,
-                "limit": 10,
-            },
-            "required": bool(inferred_layer and _is_compact(profile)),
-        }
-
-        if _is_compact(profile):
-            if inferred_layer:
-                return [new_step, {"type": "final"}]
-            return steps
-
-        steps = _insert_before_final(steps, new_step)
-        if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-            steps = _insert_before_final(
-                steps,
-                _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-            )
-        return steps
-
-    # 5) QUERY LAYER
-    if _goal_is_layer_exploration(goal) and applies("spatial.query_layer"):
-        valid_steps = [s for s in tool_steps if _step_has_required_query_layer_args(s)]
-        has_valid = len(valid_steps) > 0
-
-        if has_valid:
-            if _is_compact(profile):
-                return _keep_only_tools(steps, {"spatial.query_layer"})
-            if _is_rich(profile):
-                if _goal_requests_general_context(goal):
-                    return _prefer_primary_plus_optional(
-                        steps,
-                        primary={"spatial.query_layer"},
-                        secondary={"spatial.context_pack"},
-                    )
-                return _keep_only_tools(steps, {"spatial.query_layer"})
-            if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-                steps = _insert_before_final(
-                    steps,
-                    _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-                )
-            return steps
-
-        inferred_layer = infer_query_layer(goal, gis_layers_catalog)
-
-        new_step = {
-            "type": "tool",
-            "name": "spatial.query_layer",
-            "args": {
-                "layer": inferred_layer,
-                "bbox": bbox,
-                "limit": 50,
-            },
-            "required": bool(inferred_layer and _is_compact(profile)),
-        }
-
-        if _is_compact(profile):
-            if inferred_layer:
-                return [new_step, {"type": "final"}]
-            return steps
-
-        steps = _insert_before_final(steps, new_step)
-        if _goal_requests_general_context(goal) and not has_context_pack and bbox:
-            steps = _insert_before_final(
-                steps,
-                _build_context_pack_step(bbox, zoom, required=False, profile="rich"),
-            )
-        return steps
-
-    # 6) SUMMARY
-    if _goal_is_general_summary(goal) and applies("spatial.context_pack"):
-        has_context_pack_step = any(
-            s.get("type") == "tool" and s.get("name") == "spatial.context_pack"
-            for s in tool_steps
-        )
-
-        if has_context_pack_step:
-            if _is_compact(profile):
-                return _keep_only_tools(steps, {"spatial.context_pack"})
-            if _is_rich(profile):
-                return _prefer_primary_plus_optional(
-                    steps,
-                    primary={"spatial.context_pack"},
-                    secondary={"spatial.query_layer"},
-                )
-            return steps
-
-        # "Lista los tramos que hay en la vista" contiene "que hay" pero pide
-        # una capa concreta: si el planner ya la consulta, no es un resumen.
-        if any(_step_has_required_query_layer_args(s) for s in tool_steps):
-            return steps
-
-        if bbox:
-            context_step = _build_context_pack_step(
-                bbox=bbox,
-                zoom=zoom,
-                required=True,
-                profile="compact" if _is_compact(profile) else "rich",
-            )
-
-            if _is_compact(profile):
-                return [context_step, {"type": "final"}]
-
-            return _insert_before_final(steps, context_step)
-
-    return steps
-
-
-def _build_context_pack_step(
-    bbox: dict | None,
-    zoom: float | int | None,
-    required: bool,
-    profile: str = "rich",
-) -> dict:
-    return {
-        "type": "tool",
-        "name": "spatial.context_pack",
-        "args": {
-            "bbox": bbox,
-            "zoom": zoom,
-            "profile": profile,
-        },
-        "required": required,
-    }
-
-
-def _keep_only_tools(steps: list, allowed_tool_names: set[str]) -> list:
-    out = []
-    for step in steps:
-        step_type = step.get("type")
-        if step_type == "tool":
-            if step.get("name") in allowed_tool_names:
-                out.append(step)
-        elif step_type != "final":
-            out.append(step)
-    return out + [{"type": "final"}]
-
-
-def _prefer_primary_plus_optional(
-    steps: list,
-    primary: set[str],
-    secondary: set[str],
-) -> list:
-    out = []
-    kept_secondary = False
-
-    for step in steps:
-        step_type = step.get("type")
-        if step_type == "tool":
-            name = step.get("name")
-            if name in primary:
-                out.append(step)
-            elif name in secondary and not kept_secondary:
-                out.append(step)
-                kept_secondary = True
-        elif step_type != "final":
-            out.append(step)
-
-    return out + [{"type": "final"}]
+    return None
 
 
 def _remove_redundant_steps(steps: list) -> list:
-    has_context_pack = any(
-        s.get("type") == "tool" and s.get("name") == "spatial.context_pack"
-        for s in steps
-    )
-
-    filtered = []
-    for step in steps:
-        if has_context_pack and step.get("type") == "tool":
-            if step.get("name") == "spatial.summary":
-                continue
-        filtered.append(step)
-
-    non_final = [s for s in filtered if s.get("type") != "final"]
-    return non_final + [{"type": "final"}]
+    """context_pack ya trae los conteos de summary. Deja un único `final` al final."""
+    has_context_pack = any(s.get("type") == "tool" and s.get("name") == "spatial.context_pack" for s in steps)
+    out = [
+        s for s in steps
+        if s.get("type") != "final"
+        and not (has_context_pack and s.get("type") == "tool" and s.get("name") == "spatial.summary")
+    ]
+    return out + [{"type": "final"}]
 
 
 def _goal_is_general_summary(goal: str) -> bool:
@@ -1068,15 +411,6 @@ def _goal_is_general_summary(goal: str) -> bool:
         "qué hay", "que hay", "qué existe",
         "contexto espacial", "trozo de mapa",
         "elementos detectados", "hazme un resumen", "resumir",
-    ]
-    return any(k in goal for k in keywords)
-
-
-def _goal_requests_general_context(goal: str) -> bool:
-    keywords = [
-        "contexto", "contexto general", "resumen", "resume",
-        "analiza también", "explicando además el contexto",
-        "además del contexto", "panorama general", "visión general",
     ]
     return any(k in goal for k in keywords)
 
@@ -1097,15 +431,6 @@ def _goal_is_intersection(goal: str) -> bool:
         "están dentro", "estan dentro",
         "solapan", "solape",
         "cruzan", "cross", "within", "contains",
-    ]
-    return any(k in goal for k in keywords)
-
-
-def _goal_is_containment(goal: str) -> bool:
-    keywords = [
-        "dentro de", "caen dentro",
-        "están dentro", "estan dentro",
-        "within", "contains",
     ]
     return any(k in goal for k in keywords)
 
@@ -1209,30 +534,3 @@ def _to_float_or_default(value, default: float) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
-
-
-def _insert_before_final(steps: list, new_step: dict) -> list:
-    existing_tool_signatures = {
-        _tool_signature(s.get("name"), s.get("args") or {})
-        for s in steps
-        if s.get("type") == "tool"
-    }
-
-    new_signature = _tool_signature(new_step.get("name"), new_step.get("args") or {})
-    if new_signature in existing_tool_signatures:
-        return steps
-
-    out = []
-    inserted = False
-
-    for step in steps:
-        if not inserted and step.get("type") == "final":
-            out.append(new_step)
-            inserted = True
-        out.append(step)
-
-    if not inserted:
-        out.append(new_step)
-        out.append({"type": "final"})
-
-    return out

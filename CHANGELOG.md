@@ -44,6 +44,12 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* The plan postprocessor is now a safety net instead of a second planner (1,237 → 536 lines). It still
+  fills in context arguments, infers missing layers, clamps limits and drops repeated or impossible
+  steps, but goal keywords no longer add, remove or replace steps of a usable plan: no extra
+  `network_trace` next to a `route_cost`, no `context_pack` because the goal says "context", no pruning
+  by agent profile. A network step keeps the `required` and `can_replan` the planner chose. Only a plan
+  with nothing executable gets one default step built from the goal.
 * GIS connections give up after 10 seconds when the server does not answer, instead of hanging the request.
 * `eval_planner --model` no longer goes through `override_settings`: it uses `use_llm_config(model=...)`,
   which also works when the LLM settings come from the database.

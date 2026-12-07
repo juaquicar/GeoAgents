@@ -168,8 +168,11 @@ RawPlan --> Validate[Plan Validation]
 Validate --> InjectContext[Inject Map Context]
 InjectContext --> InferLayers[Infer GIS Layers]
 InferLayers --> NormalizeArgs[Normalize Tool Args]
-NormalizeArgs --> ApplyRules[Apply Goal Rules]
-ApplyRules --> RemoveRedundancy[Remove Redundant Steps]
+NormalizeArgs --> DropInvalid[Drop Repeated or Impossible Steps]
+DropInvalid --> Usable{Any step that can run?}
+Usable -->|yes| RemoveRedundancy[Remove Redundant Steps]
+Usable -->|no| Fallback[Default Step from Goal Keywords]
+Fallback --> RemoveRedundancy
 RemoveRedundancy --> FinalPlan[Normalized Plan]
 ```
 

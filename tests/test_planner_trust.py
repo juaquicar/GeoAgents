@@ -119,6 +119,95 @@ class GoalRulesRespectThePlannerTests(SimpleTestCase):
         self.assertEqual([s["name"] for s in steps], ["spatial.intersects"])
 
 
+class PostprocessorIsASafetyNetTests(SimpleTestCase):
+    """Las palabras clave del objetivo solo cuentan cuando el plan no trae nada ejecutable."""
+
+    def _tools(self, goal, steps, profile="rich", **payload):
+        plan = {"steps": [*steps, {"type": "final"}]}
+        payload = {"goal": goal, "map_context": {"bbox": BBOX, "zoom": 17}, **payload}
+        result = normalize_plan(plan, payload, agent_profile=profile, gis_layers_catalog=CATALOG)
+        self.assertEqual(result["steps"][-1], {"type": "final"})
+        return [s for s in result["steps"] if s.get("type") == "tool"]
+
+    def test_a_usable_plan_is_never_extended_or_pruned(self):
+        # Antes: "ruta" + "coste" añadía un network_trace de apoyo, y "contexto"
+        # un context_pack; en compact, "intersectan" dejaba solo intersects.
+        cases = [
+            ("Calcula la ruta de menor coste entre los dos puntos y dame el contexto general", [
+                {"id": "s1", "type": "tool", "name": "spatial.route_cost", "args": {
+                    "layer": "tramos", "start_point": {"lon": -3.707, "lat": 40.415},
+                    "end_point": {"lon": -3.70, "lat": 40.419}}},
+            ]),
+            ("¿Qué tramos intersectan con parcelas? Resume también la zona", [
+                {"id": "s1", "type": "tool", "name": "spatial.intersects",
+                 "args": {"source_layer": "tramos", "target_layer": "parcelas"}},
+                {"id": "s2", "type": "tool", "name": "spatial.query_layer", "args": {"layer": "zonas"}},
+            ]),
+        ]
+        for goal, steps in cases:
+            for profile in ("compact", "rich", "investigate"):
+                tools = self._tools(goal, steps, profile)
+                self.assertEqual([s["name"] for s in tools], [s["name"] for s in steps], (goal, profile))
+
+    def test_planner_decisions_on_a_network_step_are_kept(self):
+        step = {"id": "s1", "type": "tool", "name": "spatial.network_trace", "required": False,
+                "args": {"layer": "tramos", "start_point": {"lon": -3.707, "lat": 40.415},
+                         "end_point": {"lon": -3.70, "lat": 40.419}}}
+        (out,) = self._tools("Traza la conexión entre los dos puntos", [step])
+        self.assertIs(out["required"], False)
+        self.assertNotIn("can_replan", out)
+        self.assertNotIn("verification_target", out)
+        self.assertEqual(out["success_criteria"], {"path": "data.path_found", "equals": True})
+        self.assertEqual(out["args"]["bbox"], BBOX)
+        self.assertTrue(out["args"]["include_geom"])
+
+    def test_network_step_without_points_is_completed_from_the_context(self):
+        step = {"id": "s1", "type": "tool", "name": "spatial.route_cost", "args": {}}
+        start = {"lon": -3.705, "lat": 40.416}
+        (out,) = self._tools("ruta", [step], trace_context={"start_point": start})
+        self.assertEqual(out["args"]["layer"], "tramos")
+        self.assertEqual(out["args"]["start_point"], start)
+        self.assertEqual(out["args"]["end_point"], {"lon": BBOX["east"], "lat": BBOX["north"]})
+        self.assertEqual(out["args"]["metric"], "cost")
+
+    def test_service_area_gets_an_origin_and_a_real_criteria_path(self):
+        step = {"id": "s1", "type": "tool", "name": "spatial.network_service_area",
+                "args": {"layer": "tramos"}, "success_criteria": {"path": "data.area", "gt": 0}}
+        (out,) = self._tools("zona", [step])
+        self.assertEqual(out["success_criteria"], {"path": "data.reachable", "equals": True})
+        self.assertAlmostEqual(out["args"]["origin_point"]["lon"], (BBOX["west"] + BBOX["east"]) / 2)
+
+    def test_empty_plan_gets_a_default_step_from_the_goal(self):
+        expected = {
+            "¿Qué tramos intersectan con parcelas?": "spatial.intersects",
+            "Traza la conectividad de la red": "spatial.network_trace",
+            "Ruta de menor coste por la red": "spatial.route_cost",
+            "Área de servicio de la red desde aquí": "spatial.network_service_area",
+            "¿Qué portales hay cerca?": "spatial.nearby",
+            "Explora la capa de zonas": "spatial.query_layer",
+            "Resume qué hay en esta zona": "spatial.context_pack",
+        }
+        for goal, tool in expected.items():
+            for profile in ("compact", "rich"):
+                tools = self._tools(goal, [], profile)
+                self.assertEqual([s["name"] for s in tools], [tool], goal)
+                self.assertTrue(tools[0]["required"])
+
+    def test_a_goal_that_says_nothing_leaves_the_plan_empty(self):
+        self.assertEqual(self._tools("Hola, ¿qué puedes hacer?", []), [])
+        # Sin vista de mapa no hay de dónde sacar puntos.
+        plan = {"steps": [{"type": "final"}]}
+        result = normalize_plan(plan, {"goal": "¿Qué portales hay cerca?"}, gis_layers_catalog=CATALOG)
+        self.assertEqual(result["steps"], [{"type": "final"}])
+
+    def test_steps_on_unknown_layers_and_repeats_are_dropped(self):
+        steps = [
+            {"id": "s1", "type": "tool", "name": "spatial.aggregate", "args": {"layer": "tramos", "group_by": ["tipo"]}},
+            {"id": "s2", "type": "tool", "name": "spatial.aggregate", "args": {"layer": "tramos", "group_by": ["tipo"]}},
+        ]
+        self.assertEqual(len(self._tools("Tramos por tipo", steps)), 1)
+
+
 class LeanPlanTests(SimpleTestCase):
     def test_step_without_criteria_gets_the_one_of_its_tool(self):
         from agents_llm.planner import TOOL_VERIFY_HINTS, apply_default_success_criteria
