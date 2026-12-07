@@ -59,7 +59,7 @@ class SpatialWithinDistanceTool(BaseTool):
             },
             "include_min_distance": {
                 "type": "boolean",
-                "description": "If true, includes the minimum distance to the nearest neighbor in reference_layer.",
+                "description": "If true (default), includes the minimum distance to the nearest neighbor in reference_layer and returns the closest features first.",
             },
             "limit": {
                 "type": "integer",
@@ -177,6 +177,10 @@ class SpatialWithinDistanceTool(BaseTool):
                  FROM {ref_table} ref
                  WHERE {ref_where_sql})::float AS min_distance_m"""
 
+        # Los más cercanos primero: si el límite corta la lista, se quedan los
+        # que más importan y no los de id más bajo.
+        order_sql = "min_distance_m ASC NULLS LAST, fid" if include_min_dist else "fid"
+
         sql = f"""
             SELECT
                 src.{quote_col(src_id_col)} AS fid,
@@ -191,7 +195,7 @@ class SpatialWithinDistanceTool(BaseTool):
                   WHERE {ref_where_sql}
                     AND ST_DWithin({src_3857}, {ref_3857}, %s)
               )
-            ORDER BY fid
+            ORDER BY {order_sql}
             LIMIT %s
         """
 

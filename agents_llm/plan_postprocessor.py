@@ -460,6 +460,38 @@ def _was_tool_attempted(execution_context: dict | None, tool_name: str) -> bool:
     return False
 
 
+def _step_is_usable(step: dict) -> bool:
+    """Un paso de tool con los args que su tool necesita para ejecutarse."""
+    checker = _REQUIRED_ARGS_CHECKS.get(step.get("name"))
+    return checker(step) if checker else True
+
+
+def _rule_applies(tool_steps: list, rule_tool: str) -> bool:
+    """
+    La regla de `rule_tool` puede actuar si el plan no trae ya un paso
+    utilizable de otra tool. Las tools de contexto general no cuentan: son las
+    que las reglas sustituyen o acompañan.
+    """
+    neutral = {rule_tool, "spatial.context_pack", "spatial.summary"}
+    for step in tool_steps:
+        name = str(step.get("name") or "")
+        if name in neutral or name.startswith("utils."):
+            continue
+        if _step_is_usable(step):
+            return False
+    return True
+
+
+_REQUIRED_ARGS_CHECKS = {
+    "spatial.intersects": _step_has_required_intersects_args,
+    "spatial.nearby": _step_has_required_nearby_args,
+    "spatial.query_layer": _step_has_required_query_layer_args,
+    "spatial.network_trace": _step_has_required_network_trace_args,
+    "spatial.route_cost": _step_has_required_route_cost_args,
+    "spatial.network_service_area": _step_has_required_network_service_area_args,
+}
+
+
 # Tools sobre las que saben decidir las reglas por objetivo.
 _GOAL_RULE_TOOLS = {
     "spatial.intersects",
@@ -507,8 +539,14 @@ def _apply_gis_goal_rules(
     ):
         return steps
 
+    # Una regla solo actúa si el planner no eligió ya otra tool utilizable: una
+    # palabra del objetivo ("within 60 m of a point", "qué hay cerca de X") no
+    # basta para añadir pasos ni para quitar los que el plan necesita.
+    def applies(rule_tool: str) -> bool:
+        return _rule_applies(tool_steps, rule_tool)
+
     # 1) INTERSECTION
-    if _goal_is_intersection(goal):
+    if _goal_is_intersection(goal) and applies("spatial.intersects"):
         valid_steps = [s for s in tool_steps if _step_has_required_intersects_args(s)]
         has_valid = len(valid_steps) > 0
 
@@ -560,7 +598,7 @@ def _apply_gis_goal_rules(
         return steps
 
     # 2) NETWORK TRACE
-    if is_network_trace_goal and not is_route_cost_goal:
+    if is_network_trace_goal and not is_route_cost_goal and applies("spatial.network_trace"):
         inferred_layer = infer_network_layer(goal, gis_layers_catalog)
         valid_steps = [s for s in tool_steps if _step_has_required_network_trace_args(s)]
         # También considerar steps de network_trace que existen pero sin puntos completos
@@ -640,7 +678,7 @@ def _apply_gis_goal_rules(
         return steps
 
     # 3) ROUTE COST
-    if is_route_cost_goal:
+    if is_route_cost_goal and applies("spatial.route_cost"):
         inferred_layer = infer_network_layer(goal, gis_layers_catalog)
         valid_steps = [s for s in tool_steps if _step_has_required_route_cost_args(s)]
         has_valid = len(valid_steps) > 0
@@ -764,7 +802,7 @@ def _apply_gis_goal_rules(
         return steps
 
     # 4) NETWORK SERVICE AREA
-    if _goal_is_network_service_area(goal):
+    if _goal_is_network_service_area(goal) and applies("spatial.network_service_area"):
         inferred_layer = infer_network_layer(goal, gis_layers_catalog)
         valid_steps = [s for s in tool_steps if _step_has_required_network_service_area_args(s)]
         has_valid = len(valid_steps) > 0
@@ -817,7 +855,7 @@ def _apply_gis_goal_rules(
         return steps
 
     # 5) NEARBY  (era 4)
-    if _goal_is_nearby(goal):
+    if _goal_is_nearby(goal) and applies("spatial.nearby"):
         valid_steps = [s for s in tool_steps if _step_has_required_nearby_args(s)]
         has_valid = len(valid_steps) > 0
 
@@ -867,7 +905,7 @@ def _apply_gis_goal_rules(
         return steps
 
     # 5) QUERY LAYER
-    if _goal_is_layer_exploration(goal):
+    if _goal_is_layer_exploration(goal) and applies("spatial.query_layer"):
         valid_steps = [s for s in tool_steps if _step_has_required_query_layer_args(s)]
         has_valid = len(valid_steps) > 0
 
@@ -916,7 +954,7 @@ def _apply_gis_goal_rules(
         return steps
 
     # 6) SUMMARY
-    if _goal_is_general_summary(goal):
+    if _goal_is_general_summary(goal) and applies("spatial.context_pack"):
         has_context_pack_step = any(
             s.get("type") == "tool" and s.get("name") == "spatial.context_pack"
             for s in tool_steps

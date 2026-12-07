@@ -38,6 +38,24 @@ ZONES = [
     ("Hillside", "residential", (4, 7), (6, 8)),
 ]
 
+# Instrucciones del agente demo: el vocabulario de esta red, para que el
+# planner sepa en qué capa y con qué filtro buscar cada cosa.
+AGENT_INSTRUCTIONS = """
+You are a demo GIS agent for a fictional fibre (FTTH) network. Analyse spatial
+context, query layers and trace network routes using only the allowed tools.
+
+Domain:
+- demo_points holds the network equipment; `category` tells the kind:
+  "olt" (the head-end, OLT-CENTRAL), "cto" (distribution boxes, named CTO-07),
+  "ont" (customer terminals: a client, customer or subscriber is an ONT, named
+  ONT-07-2 = second client of CTO-07) and "manhole" (named MH-34).
+- demo_lines holds the cable routes along the streets (named "Street E3-2");
+  `category` is "trunk" or "distribution". It is the network for route tools.
+- demo_polygons holds the zones (Old Town, Riverside...); `category` is the
+  land use: residential, commercial, industrial or park.
+When a question is about one kind of equipment, filter demo_points by category.
+""".strip()
+
 
 def node(col, row):
     return round(WEST + col * DX, 6), round(SOUTH + row * DY, 6)
@@ -110,15 +128,17 @@ def main():
         )
     print(f"Demo network: {len(points)} points, {len(lines)} lines, {len(polygons)} zones.")
 
-    # El catálogo del agente demo lleva los valores de `category`: se refresca.
+    # El catálogo del agente demo lleva los valores de `category`: se refresca,
+    # junto con las instrucciones que describen esta red.
     from agents_core.models import Agent
     from scripts.bootstrap_geoagents_db import AGENT_NAME, demo_layers_catalog
 
     updated = Agent.objects.filter(name=AGENT_NAME).update(
-        gis_layers_catalog=demo_layers_catalog()
+        gis_layers_catalog=demo_layers_catalog(),
+        system_prompt=AGENT_INSTRUCTIONS,
     )
     if updated:
-        print(f"Layer catalog of '{AGENT_NAME}' refreshed.")
+        print(f"Layer catalog and instructions of '{AGENT_NAME}' refreshed.")
 
 
 if __name__ == "__main__":

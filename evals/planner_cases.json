@@ -96,6 +96,30 @@
       ],
       "geometry_kind": "polygon",
       "srid": 4326
+    },
+    {
+      "name": "equipos",
+      "table": "equipos",
+      "schema": "public",
+      "geom_col": "the_geom",
+      "id_col": "id",
+      "fields": [
+        "codigo",
+        "tipo"
+      ],
+      "filter_fields": [
+        "codigo",
+        "tipo"
+      ],
+      "field_values": {
+        "tipo": [
+          "cto",
+          "olt",
+          "ont"
+        ]
+      },
+      "geometry_kind": "point",
+      "srid": 4326
     }
   ],
   "cases": [
@@ -489,6 +513,72 @@
           "spatial.network_trace"
         ],
         "max_tool_steps": 2
+      }
+    },
+    {
+      "id": "elemento-por-nombre",
+      "goal": "¿Qué ONT hay a menos de 80 metros de la CTO-22?",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "layers": [
+          "equipos"
+        ],
+        "layers_forbid": [
+          "portales",
+          "arquetas",
+          "tramos",
+          "parcelas",
+          "zonas"
+        ],
+        "values": [
+          "CTO-22",
+          "ont"
+        ],
+        "max_tool_steps": 3
+      }
+    },
+    {
+      "id": "filtro-por-tipo",
+      "goal": "Lista las OLT de la vista.",
+      "map_context": {
+        "bbox": {
+          "west": -3.708,
+          "south": 40.414,
+          "east": -3.699,
+          "north": 40.42
+        },
+        "zoom": 17,
+        "center": {
+          "lon": -3.7035,
+          "lat": 40.417
+        }
+      },
+      "expect": {
+        "tools": [
+          "spatial.query_layer"
+        ],
+        "layers": [
+          "equipos"
+        ],
+        "args": [
+          {
+            "tool": "spatial.query_layer",
+            "path": "filters.tipo",
+            "equals": "olt"
+          }
+        ]
       }
     }
   ]

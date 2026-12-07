@@ -69,6 +69,55 @@ class GoalRulesRespectThePlannerTests(SimpleTestCase):
         tools = [s["name"] for s in result["steps"] if s.get("type") == "tool"]
         self.assertEqual(tools, ["spatial.context_pack"])
 
+    def test_within_a_point_radius_does_not_add_an_intersects_step(self):
+        # "within" dispara la regla de intersección; el plan ya responde con nearby.
+        point = {"lon": -3.7035, "lat": 40.417}
+        for profile in ("compact", "rich", "investigate"):
+            steps = _normalize(
+                "Which portales are within 60 m of the point -3.7035, 40.4170?",
+                "spatial.nearby",
+                {"layer": "portales", "point": point, "radius_m": 60},
+                profile,
+            )
+            self.assertEqual([s["name"] for s in steps], ["spatial.nearby"], profile)
+
+    def test_what_is_near_a_point_does_not_add_a_context_pack(self):
+        # "qué hay" dispara la regla de resumen general.
+        steps = _normalize(
+            "¿Qué hay a menos de 60 m del punto -3.7035, 40.4170?",
+            "spatial.nearby",
+            {"layer": "portales", "point": {"lon": -3.7035, "lat": 40.417}, "radius_m": 60},
+            "rich",
+        )
+        self.assertEqual([s["name"] for s in steps], ["spatial.nearby"])
+
+    def test_lookup_step_survives_a_nearby_goal(self):
+        # "cerca" dispara la regla de proximidad, que en compact dejaba solo
+        # nearby y rompía la referencia al paso que localiza el elemento.
+        plan = {"steps": [
+            {"id": "s1", "type": "tool", "name": "spatial.query_layer",
+             "args": {"layer": "arquetas", "filters": {"codigo": "A-12"}, "limit": 1}},
+            {"id": "s2", "type": "tool", "name": "spatial.nearby", "depends_on": ["s1"],
+             "args": {"layer": "portales", "radius_m": 50,
+                      "point": {"lon": "$step:s1.data.items.0.lon", "lat": "$step:s1.data.items.0.lat"}}},
+            {"type": "final"},
+        ]}
+        payload = {"goal": "¿Qué portales hay cerca de la arqueta A-12?",
+                   "map_context": {"bbox": BBOX, "zoom": 17}}
+        for profile in ("compact", "rich"):
+            result = normalize_plan(plan, payload, agent_profile=profile, gis_layers_catalog=CATALOG)
+            tools = [s["name"] for s in result["steps"] if s.get("type") == "tool"]
+            self.assertEqual(tools, ["spatial.query_layer", "spatial.nearby"], profile)
+
+    def test_incomplete_step_of_another_tool_does_not_block_a_rule(self):
+        # Un nearby sin punto no es un plan utilizable: la regla de intersección actúa.
+        steps = _normalize(
+            "¿Qué tramos intersectan con parcelas?",
+            "spatial.nearby",
+            {"layer": "tramos"},
+        )
+        self.assertEqual([s["name"] for s in steps], ["spatial.intersects"])
+
 
 class _TemperatureRejected(Exception):
     status_code = 400

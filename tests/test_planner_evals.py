@@ -73,6 +73,16 @@ class ScorePlanTests(SimpleTestCase):
         self.assertEqual(score_plan(plan, {"layers": ["portales"]}), [])
         self.assertTrue(score_plan(plan, {"layers": ["$step:s1.data.layer"]}))
 
+    def test_forbidden_layers_and_expected_values(self):
+        ok = {"layers_forbid": ["tramos"], "values": ["AR-0042", 50]}
+        self.assertEqual(score_plan(PLAN, ok), [])
+
+        failures = score_plan(PLAN, {"layers_forbid": ["arquetas"], "values": ["AR-0042", "cto"]})
+        text = "\n".join(failures)
+        self.assertEqual(len(failures), 2, text)
+        self.assertIn("no debía usar ['arquetas']", text)
+        self.assertIn("ningún paso usa los valores ['cto']", text)
+
     def test_summary(self):
         results = [
             {"passed": True, "latency_ms": 100, "error": "", "usage": {"prompt_tokens": 10, "completion_tokens": 2, "cached_tokens": 4}},

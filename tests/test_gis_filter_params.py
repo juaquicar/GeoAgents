@@ -214,6 +214,28 @@ class FilterParamsOrderTests(APITestCase):
         self.assertEqual([f["fid"] for f in data["features"]], [1])
         self.assertNotIn("min_distance_m", data["features"][0])
 
+    def test_within_distance_returns_the_closest_first(self):
+        args = {
+            "source_layer": POINTS,
+            "reference_layer": ZONES,
+            "distance_m": 250,
+            "bbox": BBOX,
+            "reference_filters": {"category": "commercial"},
+        }
+        data = self._run_tool("spatial.within_distance", args)
+        # El 2 está dentro de la zona comercial; el 1 y el 3, a ~170 y ~180 m.
+        self.assertEqual([f["fid"] for f in data["features"]], [2, 1, 3])
+        distances = [f["min_distance_m"] for f in data["features"]]
+        self.assertEqual(distances, sorted(distances))
+
+        # Con límite se quedan los más cercanos, no los de id más bajo.
+        data = self._run_tool("spatial.within_distance", {**args, "limit": 1})
+        self.assertEqual([f["fid"] for f in data["features"]], [2])
+        self.assertEqual(data["total_within_distance"], 3)
+
+        data = self._run_tool("spatial.within_distance", {**args, "include_min_distance": False})
+        self.assertEqual([f["fid"] for f in data["features"]], [1, 2, 3])
+
     # ── spatial.intersects ────────────────────────────────────────────────────
 
     def test_intersects_bbox_and_both_filters(self):

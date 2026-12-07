@@ -34,6 +34,16 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* `scripts/seed_demo_network.py` gives the demo agent instructions that describe its network (what a CTO,
+  an ONT or a manhole is and in which layer each one lives), so "clients near CTO-22" filters by category.
+* Planner evals: `layers_forbid` and `values` checks, an `equipos` layer with `field_values` in the base
+  suite and two cases that depend on it (16 cases).
+* The keyword rules that post-process a plan no longer add or remove steps when the planner already chose
+  another usable tool. "Which elements are within 60 m of this point" got an extra `spatial.intersects`
+  ("within"), "qué hay a menos de 60 m" an extra `spatial.context_pack`, and with the `compact` profile a
+  plan that looked up a feature and then searched near it lost the lookup step.
+* `spatial.within_distance` returns the closest features first (when `include_min_distance` is on, the
+  default) instead of ordering by id, so a limit keeps the nearest ones.
 * The synthesizer sees whole result lists instead of the first 3 to 10 elements: up to
   `AGENTS_SYNTHESIZER_MAX_ITEMS` (25) per list, with every attribute the tool returned and without
   geometries. Each list says how many elements it holds and how many exist, so an answer names all the

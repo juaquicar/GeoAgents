@@ -64,6 +64,15 @@ def _layers_in(value: Any, under_layer_key: bool = False) -> set:
     return found
 
 
+def _scalars_in(value: Any) -> set:
+    """Todos los valores escalares que aparecen en unos args, a cualquier nivel."""
+    if isinstance(value, dict):
+        return set().union(*(_scalars_in(sub) for sub in value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*(_scalars_in(sub) for sub in value)) if value else set()
+    return {value} if isinstance(value, (str, int, float)) and not isinstance(value, bool) else set()
+
+
 def _dig(value: Any, path: str) -> Any:
     for part in str(path).split("."):
         if isinstance(value, dict) and part in value:
@@ -124,6 +133,22 @@ def score_plan(plan: Dict[str, Any], expect: Dict[str, Any]) -> List[str]:
         missing_layers = [layer for layer in expect["layers"] if layer not in used]
         if missing_layers:
             failures.append(f"capas: faltan {missing_layers} (usadas: {sorted(used)})")
+
+    if expect.get("layers_forbid"):
+        used = set()
+        for step in steps:
+            used |= _layers_in(step.get("args") or {})
+        wrong_layers = [layer for layer in expect["layers_forbid"] if layer in used]
+        if wrong_layers:
+            failures.append(f"capas: no debía usar {wrong_layers}")
+
+    if expect.get("values"):
+        present = set()
+        for step in steps:
+            present |= _scalars_in(step.get("args") or {})
+        missing_values = [v for v in expect["values"] if v not in present]
+        if missing_values:
+            failures.append(f"args: ningún paso usa los valores {missing_values}")
 
     for check in expect.get("args") or []:
         failure = _check_arg(steps, check)
