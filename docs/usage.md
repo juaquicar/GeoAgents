@@ -459,8 +459,7 @@ agents_gis/inference.py
 ## New examples
 
 ```text id="pnm1gh"
-agents_llm/examples.py
-examples/
+examples/canonical_plans.py
 ```
 
 ---

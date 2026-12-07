@@ -211,6 +211,8 @@ Each step of type tool can include:
 
 This makes each step a unit that is not only executable but also evaluable.
 
+The planner writes these fields only when they differ from the default: a step without `success_criteria` is verified with the criterion of its tool (for example `data.items` not empty for `spatial.query_layer`), and `verification_target` falls back to `hypothesis`. A plan sent by hand can set all of them.
+
 Example:
 
 ```json

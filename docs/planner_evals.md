@@ -77,4 +77,4 @@ A plan rejected by the validator counts as a failure and as an error.
 - It does not execute the tools: a correct plan can still fail later against real data.
 - It does not evaluate the synthesizer's final text.
 - The learned heuristics (`EpisodePattern`) from the database go into the prompt, so the result can vary between environments.
-- A pass depends on the model: the base suite passes 16/16 (32/32 with `--repeat 2`) with the model it was checked against, at about 8,000 input tokens (over 90% of them served from the provider's prompt cache) and 2.2 s per plan. Run it again when you change `AGENTS_DEFAULT_LLM_MODEL`.
+- A pass depends on the model: the base suite passes 16/16 (32/32 with `--repeat 2`) with the model it was checked against, at about 7,200 input tokens (over 90% of them served from the provider's prompt cache) and 1.9 s per plan. Run it again when you change `AGENTS_DEFAULT_LLM_MODEL`.

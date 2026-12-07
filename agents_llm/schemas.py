@@ -32,16 +32,14 @@ def plan_schema(tool_names: Iterable[str]) -> Dict[str, Any]:
             "type": {"type": "string", "enum": ["tool"]},
             "name": name_schema,
             "args": {"type": "object"},
-            "depends_on": {"type": "array", "items": {"type": "string"}},
+            # Solo los campos que decide el planner. El resto (depends_on,
+            # on_fail, timeouts, reintentos) tiene valor por defecto o se
+            # deduce del plan; ofrecerlos aquí hacía que el modelo los
+            # rellenara en cada paso.
             "required": {"type": "boolean"},
-            "on_fail": {"type": "string", "enum": ["abort", "continue"]},
             "can_replan": {"type": "boolean"},
             "hypothesis": {"type": "string"},
-            "verification_target": {"type": "string"},
             "success_criteria": {"type": "object"},
-            "timeout_s": {"type": "number"},
-            "max_retries": {"type": "integer"},
-            "retry_backoff_s": {"type": "number"},
         },
         "required": ["type", "name", "args"],
     }

@@ -1,3 +1,4 @@
+import copy
 import json
 from typing import Any, Dict, List, Optional
 
@@ -6,7 +7,6 @@ from agents_gis.introspection import export_gis_layers_catalog
 from agents_core.heuristics import build_planner_heuristics
 
 from .client import chat_completion_json
-from .examples import PLANNER_EXAMPLES
 from examples.canonical_plans import CANONICAL_PLANNER_EXAMPLES
 from .plan_postprocessor import normalize_plan
 from .schemas import plan_schema
@@ -18,15 +18,12 @@ You are the planner of a general-purpose GIS agent framework. Given a goal, retu
 ## Plan format
 - Each step has "type": "tool" or "final". The last step is always {"type": "final"}.
 - A tool step has a short unique "id" ("s1", "s2"), a "name" taken only from the Tools section, and "args".
-- Optional fields of a tool step:
-  - "required": true/false. Use false when the step is not essential.
-  - "hypothesis": a verifiable statement in natural language.
-  - "verification_target": what exactly the step checks.
-  - "success_criteria": one object with "path" and a single operator (equals, gt, gte, lt, lte, exists, non_empty, in), e.g. {"path": "data.items", "non_empty": true}. Use the "verify" hint of the tool when there is one.
-  - "depends_on": ids of earlier steps. "on_fail": "abort" or "continue".
-  - "timeout_s", "max_retries", "retry_backoff_s".
-  - "can_replan": true only when a failure or weak evidence justifies a new plan.
-- To use a previous result in args, reference it as "$step:<id>.<path>", e.g. "$step:s1.data.items.0.lon".
+- Optional fields of a tool step. Write one only when it differs from its default; never write any other field:
+  - "required": false for a step the answer can do without (default true: a failure stops the plan).
+  - "success_criteria": one object with "path" and a single operator (equals, gt, gte, lt, lte, exists, non_empty, in), e.g. {"path": "data.count_total", "gt": 0}. Default: the "verify" line of the tool. Write it only to test something else.
+  - "hypothesis": the claim that success_criteria tests, in under 12 words. Only together with a success_criteria of your own.
+  - "can_replan": true when a failure or a refuted hypothesis should trigger a new plan (default false).
+- To use a previous result in args, reference it as "$step:<id>.<path>", e.g. "$step:s1.data.items.0.lon". The dependency between the steps follows from the reference.
 - Keep plans short and free of redundant steps. Profile "compact": usually a single tool. "rich": a bit more detail. "investigate": several steps when each one adds evidence.
 
 ## Layers and context
@@ -117,9 +114,6 @@ TOOL_PLANNER_NOTES: Dict[str, str] = {
 _BBOX_KEYS = {"west", "south", "east", "north"}
 _POINT_KEYS = {"lon", "lat"}
 # Campos de un step de ejemplo que solo repiten el valor por defecto.
-_EXAMPLE_DEFAULTS = {"depends_on": [], "timeout_s": 0, "max_retries": 0, "retry_backoff_s": 0}
-
-
 def _compact_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
@@ -184,10 +178,7 @@ def render_layers_catalog(layers: List[Dict[str, Any]]) -> str:
 def render_examples(examples: List[Dict[str, Any]]) -> str:
     lines = []
     for example in examples:
-        steps = [
-            {k: v for k, v in step.items() if _EXAMPLE_DEFAULTS.get(k, object()) != v}
-            for step in example.get("output", {}).get("steps", [])
-        ]
+        steps = example.get("output", {}).get("steps", [])
         goal = example.get("input", {}).get("goal", "")
         lines.append(_compact_json({"goal": goal, "plan": {"steps": steps}}))
     return "\n".join(lines)
@@ -202,7 +193,7 @@ def build_planner_system_prompt(run) -> str:
     agent = run.agent
     allowlist = getattr(agent, "tool_allowlist", []) or []
     examples = filter_planner_examples_by_allowlist(
-        PLANNER_EXAMPLES + CANONICAL_PLANNER_EXAMPLES, allowlist
+        CANONICAL_PLANNER_EXAMPLES, allowlist
     )
     sections = [
         PLANNER_SYSTEM_PROMPT.strip(),
@@ -323,37 +314,21 @@ def build_planner_user_prompt(
     return _compact_json(extra)
 
 
-def _normalize_success_criteria(criteria: Any) -> Dict[str, Any]:
-    if criteria is None:
-        return {}
-
-    if not isinstance(criteria, dict):
-        raise ValueError("Planner success_criteria must be an object")
-
-    normalized = dict(criteria)
-
-    path = normalized.get("path")
-    if path is not None and not isinstance(path, str):
-        raise ValueError("Planner success_criteria.path must be a string")
-
-    supported_ops = {
-        "equals",
-        "gt",
-        "gte",
-        "lt",
-        "lte",
-        "exists",
-        "non_empty",
-        "in",
-    }
-    present_ops = [op for op in supported_ops if op in normalized]
-    if normalized and not path:
-        raise ValueError("Planner success_criteria requires path when operators are present")
-    if len(present_ops) > 1:
-        raise ValueError("Planner success_criteria supports only one operator per step")
-
-    return normalized
-
+def apply_default_success_criteria(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Un paso sin `success_criteria` se verifica con el criterio de su tool
+    (TOOL_VERIFY_HINTS). El planner solo escribe uno cuando quiere comprobar
+    otra cosa, y así no gasta tokens de salida en repetir el habitual.
+    """
+    for step in plan.get("steps") or []:
+        if not isinstance(step, dict) or step.get("type") != "tool":
+            continue
+        if step.get("success_criteria"):
+            continue
+        hint = TOOL_VERIFY_HINTS.get(step.get("name"))
+        if hint:
+            step["success_criteria"] = dict(hint)
+    return plan
 
 
 def plan_run(
@@ -375,7 +350,8 @@ def plan_run(
         schema_name="plan",
     )
 
-    validated_result = validate_plan(raw_result)
+    # La copia guarda lo que devolvió el LLM tal cual (raw_plan de _meta).
+    validated_result = apply_default_success_criteria(validate_plan(copy.deepcopy(raw_result)))
     gis_layers_catalog = export_gis_layers_catalog()
 
     normalized_result = normalize_plan(

@@ -42,7 +42,7 @@ They are reused as the system's canonical examples in:
 examples/canonical_plans.py
 ```
 
-These examples can be injected into the planner prompt alongside the base examples in `agents_llm/examples.py`.
+They are the only examples in the planner prompt. Each one shows which tool answers a kind of question and writes only the step fields that differ from their defaults.
 
 ## 2) Reproducible payloads
 

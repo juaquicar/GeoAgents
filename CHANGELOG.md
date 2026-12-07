@@ -34,6 +34,16 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* Leaner plans. The planner writes `id`, `name` and `args` per step and adds `required`, `success_criteria`,
+  `hypothesis` or `can_replan` only when they differ from the default. A step without `success_criteria`
+  gets the criterion of its tool, `depends_on` comes from the `$step:` references, and the plan schema no
+  longer offers timeouts, retries, `on_fail` or `verification_target` (hand-written plans can still use
+  them). A two-step plan went from 562 to 242 output tokens; the eval suite keeps 32/32 with 20% fewer
+  output tokens and 13% less latency.
+* Planner examples rewritten in English, in the lean format and as a single set in
+  `examples/canonical_plans.py` (12 examples instead of 14; `agents_llm/examples.py` is gone). They now
+  cover attribute filters, `count_within` and a lookup by name followed by a search around it. About 7,200
+  input tokens per plan instead of 8,000.
 * `scripts/seed_demo_network.py` gives the demo agent instructions that describe its network (what a CTO,
   an ONT or a manhole is and in which layer each one lives), so "clients near CTO-22" filters by category.
 * Planner evals: `layers_forbid` and `values` checks, an `equipos` layer with `field_values` in the base

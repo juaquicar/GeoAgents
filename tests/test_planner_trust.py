@@ -119,6 +119,56 @@ class GoalRulesRespectThePlannerTests(SimpleTestCase):
         self.assertEqual([s["name"] for s in steps], ["spatial.intersects"])
 
 
+class LeanPlanTests(SimpleTestCase):
+    def test_step_without_criteria_gets_the_one_of_its_tool(self):
+        from agents_llm.planner import TOOL_VERIFY_HINTS, apply_default_success_criteria
+
+        plan = {"steps": [
+            {"id": "s1", "type": "tool", "name": "spatial.query_layer", "args": {"layer": "tramos"}},
+            {"id": "s2", "type": "tool", "name": "spatial.route_cost", "args": {},
+             "success_criteria": {"path": "data.path_found", "equals": True}},
+            {"id": "s3", "type": "tool", "name": "spatial.nearby", "args": {}},
+            {"type": "final"},
+        ]}
+        steps = apply_default_success_criteria(plan)["steps"]
+        self.assertEqual(steps[0]["success_criteria"], TOOL_VERIFY_HINTS["spatial.query_layer"])
+        # El criterio que escribe el planner se respeta; una tool sin criterio habitual queda sin él.
+        self.assertEqual(steps[1]["success_criteria"], {"path": "data.path_found", "equals": True})
+        self.assertNotIn("success_criteria", steps[2])
+        # No comparte el dict con la tabla de criterios.
+        steps[0]["success_criteria"]["path"] = "x"
+        self.assertEqual(TOOL_VERIFY_HINTS["spatial.query_layer"]["path"], "data.items")
+
+    def test_plan_schema_offers_only_what_the_planner_decides(self):
+        from agents_llm.schemas import plan_schema
+
+        tool_step = plan_schema(["spatial.nearby"])["properties"]["steps"]["items"]["anyOf"][0]
+        self.assertEqual(
+            set(tool_step["properties"]),
+            {"id", "type", "name", "args", "required", "can_replan", "hypothesis", "success_criteria"},
+        )
+
+    def test_examples_are_valid_lean_plans_over_registered_tools(self):
+        from agents_llm.plan_validation import validate_plan
+        from agents_tools.registry import REGISTRY
+        from examples.canonical_plans import CANONICAL_PLANNER_EXAMPLES
+        import copy
+
+        registered = {tool.name for tool in REGISTRY.list()}
+        allowed_keys = {"id", "type", "name", "args", "required", "can_replan", "hypothesis", "success_criteria"}
+        for example in CANONICAL_PLANNER_EXAMPLES:
+            with self.subTest(example=example["name"]):
+                steps = example["output"]["steps"]
+                self.assertEqual(steps[-1], {"type": "final"})
+                for step in steps[:-1]:
+                    self.assertIn(step["name"], registered)
+                    self.assertLessEqual(set(step), allowed_keys)
+                    schema = REGISTRY.get(step["name"]).input_schema
+                    self.assertLessEqual(set(step["args"]), set(schema["properties"]), step["name"])
+                    self.assertLessEqual(set(schema.get("required") or []), set(step["args"]), step["name"])
+                validate_plan(copy.deepcopy(example["output"]))
+
+
 class _TemperatureRejected(Exception):
     status_code = 400
     param = "temperature"
