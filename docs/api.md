@@ -1622,8 +1622,73 @@ The GeoAgents API exposes not only agents and runs, but also persistent memory o
 ## GIS credentials
 
 - `gis_db_connections[].password` is **never** returned. `has_password: true|false` is sent instead.
-- Users who cannot manage the agent only see `alias`, `schema` and `is_default` for each connection.
+- Users who cannot manage the agent only see `alias`, `schema`, `schemas` and `is_default` for each connection.
 - On update, a connection without `password` keeps the stored one **only if** `host`, `port`, `db_name` and `user` do not change. If the target changes, the password must be sent again.
+
+## Choosing schemas and layers of a connection
+
+Each item of `gis_db_connections` may carry, besides the connection data:
+
+- `schemas`: the schemas whose geometry tables become layers. Without it, the single `schema` (default `public`).
+- `tables`: an optional list of `"schema.table"`. With it only those tables enter the catalog; empty or absent means every geometry table of the chosen schemas, including the ones created later.
+
+Every catalog entry carries its `schema`. A layer is named after its table; when two chosen tables share a name, the second one is named `<schema>_<table>`.
+
+### POST /api/gis/connections/test/
+
+Tests a connection before saving it and returns what it holds. The viewer uses it to offer the schemas and layers to choose from.
+
+```json
+{"connection": {"alias": "main", "host": "db.example.com", "port": 5432, "db_name": "gis",
+                "user": "reader", "password": "...", "sslmode": "require"},
+ "agent_id": 3}
+```
+
+`agent_id` is optional: with it and an empty `password`, the password stored in that agent is used, if you can manage the agent and the connection still points to the same host, port, database and user.
+
+```json
+{"ok": true, "server_version": "18.1", "postgis_version": "3.6.1", "database": "gis", "table_count": 2,
+ "schemas": [{"name": "network", "tables": [
+   {"name": "cables", "geom_col": "geom", "geom_type": "LINESTRING", "geometry_kind": "line",
+    "srid": 25830, "estimated_rows": 10422, "is_view": false}]}]}
+```
+
+A connection that fails answers `200` with `{"ok": false, "error": "..."}`. Without PostGIS in the database, `postgis_version` is `null` and `schemas` is empty.
+
+## LLM settings
+
+The provider, key and model can be set from the environment (see the README) or saved in the database through these endpoints, which is what the **LLM model** page of the viewer does. Saved settings take precedence and apply to the next LLM call. Any authenticated user can read them; changing them, listing models and running the test require a staff user.
+
+### GET /api/llm/settings/
+
+```json
+{"provider": "openai", "model": "", "effective_model": "gpt-4o-mini", "base_url": "", "effort": "",
+ "has_api_key": false, "configured": true, "source": "environment", "can_manage": true,
+ "providers": [{"id": "openai", "label": "OpenAI", "default_model": "gpt-4o-mini", "default_base_url": "",
+                "needs_base_url": false, "supports_effort": false, "key_setting": "OPENAI_API_KEY",
+                "has_env_key": true}]}
+```
+
+- `source`: `environment` or `database`. `has_api_key`: a key is saved in the database. `configured`: some key is usable (saved or from the environment). The key itself is never returned.
+
+### PUT /api/llm/settings/
+
+Body: `provider`, `api_key`, `base_url`, `model`, `effort`. An empty `api_key` keeps the saved one when the provider and `base_url` do not change; otherwise the key of that provider in the environment is used. An empty `model` means the provider's default. `DELETE` removes the saved settings and goes back to the environment.
+
+### POST /api/llm/models/
+
+Same body. Returns `{"ok": true, "models": ["..."]}` with the models the provider offers for that key, or `{"ok": false, "error": "..."}`.
+
+### POST /api/llm/test/
+
+Same body. Makes one real call with that configuration, through the same path the planner and the synthesizer use (a JSON answer with a schema), without saving anything.
+
+```json
+{"ok": true, "provider": "openai", "model": "gpt-4o-mini", "reply": {"ok": true, "model": "..."},
+ "latency_ms": 1092, "prompt_tokens": 75, "completion_tokens": 17}
+```
+
+On failure: `{"ok": false, "error": "<message of the provider>", "latency_ms": 194}`.
 
 ## Result on the map (`map_selection`)
 

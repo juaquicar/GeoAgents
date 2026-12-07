@@ -79,6 +79,9 @@
       <button @click="setPage('map')" :class="page==='map'?'active':''" class="sidebar-btn w-full text-left">
         <span>📍</span> <span x-text="t('nav.map')"></span>
       </button>
+      <button @click="setPage('llm')" :class="page==='llm'?'active':''" class="sidebar-btn w-full text-left">
+        <span>🧠</span> <span x-text="t('nav.llm')"></span>
+      </button>
     </nav>
     <div class="p-3 border-t border-slate-700">
       <div class="flex items-center gap-1 px-3 pb-2" role="group" :aria-label="t('lang.label')">
@@ -505,11 +508,6 @@
                           class="w-full bg-slate-700 border border-slate-600 rounded-sm px-2 py-1 text-xs focus:outline-hidden focus:border-emerald-500" />
                       </div>
                       <div>
-                        <label class="block text-xs text-slate-500 mb-0.5" x-text="t('gis.schema')"></label>
-                        <input x-model="conn.schema" placeholder="public"
-                          class="w-full bg-slate-700 border border-slate-600 rounded-sm px-2 py-1 text-xs focus:outline-hidden focus:border-emerald-500" />
-                      </div>
-                      <div>
                         <label class="block text-xs text-slate-500 mb-0.5" x-text="t('gis.user') + ' *'"></label>
                         <input x-model="conn.user" placeholder="postgres"
                           class="w-full bg-slate-700 border border-slate-600 rounded-sm px-2 py-1 text-xs focus:outline-hidden focus:border-emerald-500" />
@@ -533,6 +531,98 @@
                         </select>
                       </div>
                     </div>
+
+                    <!-- Probar la conexión -->
+                    <div class="flex items-center gap-3 pt-1">
+                      <button type="button" @click="testGisConnection(conn)"
+                        :disabled="conn._probe?.loading || !conn.host || !conn.db_name || !conn.user"
+                        class="text-xs px-3 py-1.5 rounded-lg font-medium shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        :class="conn._probe?.ok ? 'bg-slate-700 hover:bg-slate-600 text-slate-200' : 'bg-emerald-700 hover:bg-emerald-600 text-white'">
+                        <span x-show="!conn._probe?.loading" x-text="'🔌 ' + t(conn._probe?.ok ? 'gis.testAgain' : 'gis.test')"></span>
+                        <span x-show="conn._probe?.loading" class="animate-pulse" x-text="t('gis.testing')"></span>
+                      </button>
+                      <div class="text-xs min-w-0">
+                        <template x-if="conn._probe?.ok">
+                          <span class="text-emerald-400">
+                            ✓ PostgreSQL <span x-text="conn._probe.server_version"></span>
+                            <span x-show="conn._probe.postgis_version"> · PostGIS <span x-text="conn._probe.postgis_version"></span></span>
+                            <span class="text-slate-400"> · <span x-text="t('gis.foundSummary', { schemas: conn._probe.schemas.length, tables: conn._probe.table_count })"></span></span>
+                          </span>
+                        </template>
+                        <template x-if="conn._probe && conn._probe.ok === false">
+                          <span class="text-red-400 break-words" x-text="'✗ ' + conn._probe.error"></span>
+                        </template>
+                        <template x-if="!conn._probe">
+                          <span class="text-slate-500">
+                            <span x-show="conn.has_password" x-text="t('gis.savedSelection') + ' ' + gisSavedSelection(conn) + '. '"></span>
+                            <span x-text="t('gis.testHint')"></span>
+                          </span>
+                        </template>
+                      </div>
+                    </div>
+
+                    <!-- Sin PostGIS -->
+                    <div x-show="conn._probe?.ok && !conn._probe.postgis_version"
+                      class="text-xs text-amber-300 bg-amber-900/20 border border-amber-800/50 rounded-lg px-3 py-2"
+                      x-text="t('gis.noPostgis')"></div>
+                    <div x-show="conn._probe?.ok && conn._probe.postgis_version && !conn._probe.table_count"
+                      class="text-xs text-amber-300 bg-amber-900/20 border border-amber-800/50 rounded-lg px-3 py-2"
+                      x-text="t('gis.noGeometryTables')"></div>
+
+                    <!-- Esquemas y capas -->
+                    <template x-if="conn._probe?.ok && conn._probe.table_count > 0">
+                      <div class="border border-slate-700 rounded-lg overflow-hidden">
+                        <div class="flex items-center justify-between px-3 py-1.5 bg-slate-800 border-b border-slate-700">
+                          <span class="text-xs text-slate-300">
+                            <span class="font-medium" x-text="t('gis.schemasAndLayers')"></span>
+                            <span class="ml-1 text-slate-500"
+                              x-text="t('gis.selectedOf', { n: gisSelectedCount(conn), total: conn._probe.table_count })"></span>
+                          </span>
+                          <span class="flex items-center gap-2">
+                            <button type="button" @click="setGisSelection(conn, false)" class="text-xs text-slate-500 hover:text-slate-300" x-text="t('agents.toolsNone')"></button>
+                            <span class="text-slate-700">|</span>
+                            <button type="button" @click="setGisSelection(conn, true)" class="text-xs text-emerald-400 hover:text-emerald-300" x-text="t('agents.toolsAll')"></button>
+                          </span>
+                        </div>
+                        <div class="max-h-64 overflow-y-auto divide-y divide-slate-800">
+                          <template x-for="schema in conn._probe.schemas" :key="schema.name">
+                            <div>
+                              <div class="flex items-center gap-2 px-3 py-1.5 hover:bg-slate-800/60">
+                                <input type="checkbox" class="rounded-sm accent-emerald-500 shrink-0"
+                                  :checked="gisSchemaSelected(conn, schema) === schema.tables.length"
+                                  :indeterminate.prop="gisSchemaSelected(conn, schema) > 0 && gisSchemaSelected(conn, schema) < schema.tables.length"
+                                  @change="toggleGisSchema(conn, schema)" />
+                                <button type="button" class="flex-1 flex items-center gap-2 text-left min-w-0"
+                                  @click="conn._probe.open[schema.name] = !conn._probe.open[schema.name]">
+                                  <span class="text-slate-500 text-xs w-3" x-text="conn._probe.open[schema.name] ? '▾' : '▸'"></span>
+                                  <span class="font-mono text-xs text-slate-200 truncate" x-text="schema.name"></span>
+                                  <span class="ml-auto text-xs shrink-0"
+                                    :class="gisSchemaSelected(conn, schema) ? 'text-emerald-400' : 'text-slate-600'"
+                                    x-text="gisSchemaSelected(conn, schema) + '/' + schema.tables.length"></span>
+                                </button>
+                              </div>
+                              <div x-show="conn._probe.open[schema.name]" class="bg-slate-950/40 pl-8 pr-3 py-1">
+                                <template x-for="table in schema.tables" :key="table.name">
+                                  <label class="flex items-center gap-2 py-0.5 cursor-pointer text-xs hover:text-white">
+                                    <input type="checkbox" class="rounded-sm accent-emerald-500 shrink-0"
+                                      :checked="!!conn._sel?.[schema.name + '.' + table.name]"
+                                      @change="toggleGisTable(conn, schema.name + '.' + table.name)" />
+                                    <span class="text-slate-500 w-4 text-center" x-text="geomKindIcon(table.geometry_kind)"></span>
+                                    <span class="font-mono text-slate-300 truncate" x-text="table.name"></span>
+                                    <span x-show="table.is_view" class="text-[10px] uppercase tracking-wide text-slate-500 border border-slate-700 rounded-sm px-1" x-text="t('gis.view')"></span>
+                                    <span class="ml-auto text-slate-600 shrink-0 font-mono">
+                                      <span x-text="table.geom_type.toLowerCase()"></span>
+                                      <span x-show="table.srid"> · <span x-text="table.srid"></span></span>
+                                      <span x-show="table.estimated_rows !== null"> · ~<span x-text="(table.estimated_rows ?? 0).toLocaleString(lang)"></span></span>
+                                    </span>
+                                  </label>
+                                </template>
+                              </div>
+                            </div>
+                          </template>
+                        </div>
+                      </div>
+                    </template>
                   </div>
                 </template>
                 <div x-show="!(agentForm.data.gis_db_connections||[]).length"
@@ -580,6 +670,149 @@
               <span x-text="agentForm.data.id ? t('agents.saveChanges') : t('agents.create')"></span>
             </button>
             <button @click="agentForm.open = false" class="bg-slate-700 hover:bg-slate-600 text-sm px-4 py-2 rounded-lg" x-text="t('common.cancel')"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── LLM ────────────────────────────────────────── -->
+    <div x-show="page === 'llm'" class="flex-1 flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-700 bg-slate-800 flex items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base font-semibold" x-text="t('llm.title')"></h2>
+          <p class="text-xs text-slate-400 mt-0.5" x-text="t('llm.subtitle')"></p>
+        </div>
+        <template x-if="llm.data">
+          <div class="text-right text-xs shrink-0">
+            <div class="text-slate-400" x-text="t('llm.inUse')"></div>
+            <div class="font-mono text-slate-200">
+              <span x-text="llm.data.provider"></span> · <span x-text="llm.data.effective_model || '—'"></span>
+            </div>
+            <span class="inline-block mt-1 px-2 py-0.5 rounded-full"
+              :class="llm.data.source === 'database' ? 'bg-indigo-900 text-indigo-200' : 'bg-slate-700 text-slate-300'"
+              x-text="t(llm.data.source === 'database' ? 'llm.sourceDatabase' : 'llm.sourceEnvironment')"></span>
+            <span x-show="!llm.data.configured" class="inline-block mt-1 px-2 py-0.5 rounded-full bg-red-900 text-red-200" x-text="t('llm.notConfigured')"></span>
+          </div>
+        </template>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-6">
+        <div class="max-w-3xl space-y-5" x-show="llm.loaded">
+          <div x-show="llm.data && !llm.data.can_manage"
+            class="text-sm text-amber-300 bg-amber-900/20 border border-amber-800/50 rounded-lg px-4 py-3"
+            x-text="t('llm.staffOnly')"></div>
+
+          <!-- 1 · Proveedor -->
+          <section class="bg-slate-800 border border-slate-700 rounded-xl p-5">
+            <h3 class="text-sm font-semibold mb-3"><span class="text-indigo-400">1 ·</span> <span x-text="t('llm.provider')"></span></h3>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <template x-for="p in (llm.data?.providers || [])" :key="p.id">
+                <button type="button" @click="selectLlmProvider(p.id)" :disabled="!llm.data.can_manage"
+                  class="text-left border rounded-lg px-3 py-2 transition-colors disabled:cursor-not-allowed"
+                  :class="llm.form.provider === p.id ? 'border-indigo-500 bg-indigo-600/20' : 'border-slate-600 bg-slate-700/40 hover:border-slate-500'">
+                  <div class="text-sm font-medium text-slate-100" x-text="p.label"></div>
+                  <div class="text-xs text-slate-400 font-mono truncate" x-text="p.default_model || t('llm.anyModel')"></div>
+                  <div class="text-[11px] mt-1" :class="p.has_env_key ? 'text-emerald-400' : 'text-slate-500'"
+                    x-text="p.has_env_key ? t('llm.envKeyYes') : t('llm.envKeyNo')"></div>
+                </button>
+              </template>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+              <div>
+                <label class="block text-sm text-slate-400 mb-1" x-text="t('llm.apiKey')"></label>
+                <input x-model="llm.form.api_key" type="password" autocomplete="new-password" :disabled="!llm.data?.can_manage"
+                  :placeholder="llmHasUsableKey ? '••••••••' : 'sk-…'"
+                  class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm font-mono focus:outline-hidden focus:border-indigo-500 disabled:opacity-50" />
+                <p class="text-xs mt-1" :class="llmHasUsableKey || llm.form.api_key ? 'text-slate-500' : 'text-amber-400'" x-text="llmKeyHint"></p>
+              </div>
+              <div x-show="llmProvider.needs_base_url || llm.form.base_url">
+                <label class="block text-sm text-slate-400 mb-1">
+                  <span x-text="t('llm.baseUrl')"></span><span x-show="llmProvider.needs_base_url"> *</span>
+                </label>
+                <input x-model="llm.form.base_url" type="url" :disabled="!llm.data?.can_manage"
+                  :placeholder="llmProvider.default_base_url || 'http://localhost:11434/v1'"
+                  class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm font-mono focus:outline-hidden focus:border-indigo-500 disabled:opacity-50" />
+                <p class="text-xs text-slate-500 mt-1" x-text="t('llm.baseUrlHint')"></p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2 · Modelo -->
+          <section class="bg-slate-800 border border-slate-700 rounded-xl p-5">
+            <h3 class="text-sm font-semibold mb-3"><span class="text-indigo-400">2 ·</span> <span x-text="t('llm.model')"></span></h3>
+            <div class="flex gap-2">
+              <input x-model="llm.form.model" list="llm-models" :disabled="!llm.data?.can_manage"
+                :placeholder="llmProvider.default_model ? t('llm.modelDefault', { model: llmProvider.default_model }) : t('llm.modelPlaceholder')"
+                class="flex-1 bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm font-mono focus:outline-hidden focus:border-indigo-500 disabled:opacity-50" />
+              <datalist id="llm-models">
+                <template x-for="m in llm.models" :key="m"><option :value="m"></option></template>
+              </datalist>
+              <button type="button" @click="loadLlmModels()" :disabled="!llmCanCall || llm.modelsLoading"
+                class="bg-slate-700 hover:bg-slate-600 text-sm px-4 py-2 rounded-lg shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                <span x-show="!llm.modelsLoading" x-text="t('llm.loadModels')"></span>
+                <span x-show="llm.modelsLoading" class="animate-pulse" x-text="t('common.loading')"></span>
+              </button>
+            </div>
+            <p class="text-xs text-red-400 mt-2 break-words" x-show="llm.modelsError" x-text="llm.modelsError"></p>
+            <div x-show="llm.models.length" class="mt-3">
+              <div class="text-xs text-slate-500 mb-1.5" x-text="t('llm.modelsFound', { count: llm.models.length })"></div>
+              <div class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                <template x-for="m in llm.models" :key="m">
+                  <button type="button" @click="llm.form.model = m"
+                    class="text-xs font-mono px-2 py-1 rounded-md border transition-colors"
+                    :class="llm.form.model === m ? 'border-indigo-500 bg-indigo-600/30 text-white' : 'border-slate-600 bg-slate-700/40 text-slate-300 hover:border-slate-400'"
+                    x-text="m"></button>
+                </template>
+              </div>
+            </div>
+            <div x-show="llmProvider.supports_effort" class="mt-4 max-w-xs">
+              <label class="block text-sm text-slate-400 mb-1" x-text="t('llm.effort')"></label>
+              <select x-model="llm.form.effort" :disabled="!llm.data?.can_manage"
+                class="w-full bg-slate-700 border border-slate-600 rounded-lg px-3 py-2 text-sm">
+                <option value="" x-text="t('llm.effortDefault')"></option>
+                <option value="low">low</option><option value="medium">medium</option>
+                <option value="high">high</option><option value="xhigh">xhigh</option><option value="max">max</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- 3 · Prueba -->
+          <section class="bg-slate-800 border border-slate-700 rounded-xl p-5">
+            <h3 class="text-sm font-semibold mb-1"><span class="text-indigo-400">3 ·</span> <span x-text="t('llm.test')"></span></h3>
+            <p class="text-xs text-slate-400 mb-3" x-text="t('llm.testHint')"></p>
+            <div class="flex items-start gap-4">
+              <button type="button" @click="testLlm()" :disabled="!llmCanCall || llm.testing"
+                class="bg-emerald-700 hover:bg-emerald-600 text-white text-sm px-4 py-2 rounded-lg shrink-0 disabled:opacity-40 disabled:cursor-not-allowed">
+                <span x-show="!llm.testing" x-text="'▶ ' + t('llm.runTest')"></span>
+                <span x-show="llm.testing" class="animate-pulse" x-text="t('llm.testing')"></span>
+              </button>
+              <div class="text-sm min-w-0 flex-1">
+                <template x-if="llm.test?.ok">
+                  <div class="text-emerald-400">
+                    <div x-text="'✓ ' + t('llm.testOk', { model: llm.test.model, ms: llm.test.latency_ms })"></div>
+                    <div class="text-xs text-slate-400 mt-0.5"
+                      x-text="t('llm.testTokens', { input: llm.test.prompt_tokens, output: llm.test.completion_tokens })"></div>
+                  </div>
+                </template>
+                <template x-if="llm.test && !llm.test.ok">
+                  <div class="text-red-400">
+                    <div x-text="'✗ ' + t('llm.testFailed')"></div>
+                    <pre class="text-xs whitespace-pre-wrap break-words mt-1 text-red-300/90 font-mono"
+                      x-text="llm.test.error || JSON.stringify(llm.test.reply)"></pre>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </section>
+
+          <div class="flex items-center gap-3" x-show="llm.data?.can_manage">
+            <button type="button" @click="saveLlm()" :disabled="llm.saving || !llmCanCall"
+              class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm px-5 py-2 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
+              x-text="t('llm.save')"></button>
+            <button type="button" @click="resetLlm()" x-show="llm.data?.source === 'database'"
+              class="bg-slate-700 hover:bg-slate-600 text-sm px-4 py-2 rounded-lg" x-text="t('llm.reset')"></button>
+            <span class="text-xs text-slate-500" x-text="t('llm.saveHint')"></span>
           </div>
         </div>
       </div>

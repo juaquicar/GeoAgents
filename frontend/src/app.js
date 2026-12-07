@@ -22,6 +22,13 @@ export function app() {
     runs: { list: [], selected: null, trace: [], filter: '', loading: false },
     agents: [],
     agentForm: { open: false, data: {}, inspecting: false },
+    // Ajustes del LLM (proveedor, clave, modelo) y su prueba
+    llm: {
+      loaded: false, data: null,
+      form: { provider: 'openai', api_key: '', base_url: '', model: '', effort: '' },
+      models: [], modelsLoading: false, modelsError: '',
+      testing: false, test: null, testedForm: '', saving: false,
+    },
     toolsList: [], toolSearch: '',
     layersList: [], layerSearch: '', layersAgentId: '',
     hasGlobalGis: false,
@@ -61,6 +68,7 @@ export function app() {
         if (v === 'agents') this.loadAgents();
         if (v === 'tools') this.loadTools();
         if (v === 'layers') this.loadLayers();
+        if (v === 'llm') this.loadLlm();
       });
       this.$watch('chat.agentId', () => {
         if (this._mapReady(this.chatMapInstance)) this.loadChatBaseLayers();
@@ -645,9 +653,16 @@ export function app() {
     async saveAgent() {
       const d = this.agentForm.data;
       if (!d.name) { this.showToast(this.t('agents.nameRequired'), 'error'); return; }
-      const r = await this.api(d.id?'PATCH':'POST', d.id?`/api/agents/${d.id}/`:'/api/agents/', d);
+      const conns = d.gis_db_connections || [];
+      const empty = conns.find(c => c._probe?.ok && this.gisSelectedCount(c) === 0);
+      if (empty) { this.showToast(this.t('gis.selectSomeLayer', { alias: empty.alias }), 'error'); return; }
+      const payload = { ...d, gis_db_connections: conns.map(c => this._gisConnectionPayload(c)) };
+      const r = await this.api(d.id?'PATCH':'POST', d.id?`/api/agents/${d.id}/`:'/api/agents/', payload);
       if (r.ok) {
+        // El estado de la prueba (esquemas y selección) sigue en pantalla tras guardar.
+        const uiState = Object.fromEntries(conns.map(c => [c.alias, { _probe: c._probe, _sel: c._sel }]));
         Object.assign(this.agentForm.data, r.data);
+        (this.agentForm.data.gis_db_connections || []).forEach(c => Object.assign(c, uiState[c.alias] || {}));
         await this.loadAgents();
         if (!d.id) this.agentForm.open = false;
         this.showToast(d.id ? this.t('agents.updated') : this.t('agents.created'));
@@ -664,9 +679,84 @@ export function app() {
       this.agentForm.data.gis_db_connections.push({
         alias: isFirst ? 'main' : `bd${this.agentForm.data.gis_db_connections.length + 1}`,
         host: '', port: 5432, db_name: '', user: '', password: '',
-        schema: 'public', sslmode: '', is_default: isFirst,
+        schema: 'public', schemas: [], tables: [], sslmode: '', is_default: isFirst,
       });
     },
+
+    // Prueba la conexión y trae sus esquemas y tablas con geometría.
+    async testGisConnection(conn) {
+      conn._probe = { loading: true };
+      let r;
+      try {
+        r = await this.api('POST', '/api/gis/connections/test/', {
+          connection: this._gisConnectionPayload(conn, false),
+          agent_id: this.agentForm.data.id || null,
+        });
+      } catch (e) { conn._probe = { ok: false, error: String(e.message || e) }; return; }
+      if (!r.ok || !r.data?.ok) {
+        conn._probe = { ok: false, error: r.data?.error || this.t('common.unknownError') };
+        return;
+      }
+      const schemas = r.data.schemas || [];
+      const all = schemas.flatMap(sc => sc.tables.map(tb => `${sc.name}.${tb.name}`));
+      // Selección inicial: la guardada; si no hay, el esquema de la conexión
+      // (o todo, si ese esquema no tiene capas).
+      let chosen;
+      if ((conn.tables || []).length) chosen = conn.tables.filter(k => all.includes(k));
+      else {
+        const wanted = (conn.schemas || []).length ? conn.schemas : [conn.schema || 'public'];
+        chosen = all.filter(k => wanted.includes(k.split('.')[0]));
+        if (!chosen.length && !(conn.schemas || []).length) chosen = all;
+      }
+      conn._sel = Object.fromEntries(chosen.map(k => [k, true]));
+      const open = Object.fromEntries(schemas.map(sc => [sc.name, schemas.length === 1]));
+      conn._probe = { ok: true, ...r.data, open };
+    },
+    gisSchemaKeys(schema) { return schema.tables.map(tb => `${schema.name}.${tb.name}`); },
+    gisSchemaSelected(conn, schema) {
+      return this.gisSchemaKeys(schema).filter(k => conn._sel?.[k]).length;
+    },
+    toggleGisSchema(conn, schema) {
+      const keys = this.gisSchemaKeys(schema);
+      const value = this.gisSchemaSelected(conn, schema) < keys.length;
+      conn._sel = { ...(conn._sel || {}), ...Object.fromEntries(keys.map(k => [k, value])) };
+    },
+    toggleGisTable(conn, key) { conn._sel = { ...(conn._sel || {}), [key]: !conn._sel?.[key] }; },
+    setGisSelection(conn, value) {
+      const keys = (conn._probe?.schemas || []).flatMap(sc => this.gisSchemaKeys(sc));
+      conn._sel = Object.fromEntries(keys.map(k => [k, value]));
+    },
+    gisSelectedCount(conn) { return Object.values(conn._sel || {}).filter(Boolean).length; },
+    // Resumen de lo guardado en una conexión que aún no se ha probado en esta sesión.
+    gisSavedSelection(conn) {
+      const schemas = (conn.schemas || []).length ? conn.schemas : [conn.schema || 'public'];
+      const layers = (conn.tables || []).length
+        ? this.t('gis.layersSelected', { count: conn.tables.length })
+        : this.t('gis.allLayers');
+      return `${schemas.join(', ')} · ${layers}`;
+    },
+    // Lo que se envía de una conexión: sin el estado del formulario y, si se
+    // probó, con los esquemas y capas elegidos. `tables` vacío = todas las
+    // capas de esos esquemas (así las tablas nuevas entran solas).
+    _gisConnectionPayload(conn, withSelection = true) {
+      const out = Object.fromEntries(Object.entries(conn).filter(([k]) => !k.startsWith('_')));
+      if (!withSelection || !conn._probe?.ok) return out;
+      const schemas = [], tables = [];
+      let partial = false;
+      for (const sc of conn._probe.schemas || []) {
+        const keys = this.gisSchemaKeys(sc);
+        const picked = keys.filter(k => conn._sel?.[k]);
+        if (!picked.length) continue;
+        schemas.push(sc.name);
+        tables.push(...picked);
+        if (picked.length < keys.length) partial = true;
+      }
+      out.schemas = schemas;
+      out.tables = partial ? tables : [];
+      if (schemas.length) out.schema = schemas[0];
+      return out;
+    },
+    geomKindIcon(kind) { return kind === 'line' ? '〰' : kind === 'polygon' ? '▭' : '●'; },
     removeGisConnection(idx) {
       const conns = this.agentForm.data.gis_db_connections;
       const wasDefault = conns[idx]?.is_default;
@@ -697,6 +787,91 @@ export function app() {
       const r = await this.api('DELETE', `/api/agents/${agent.id}/`);
       if (r.ok || r.status===204) { await this.loadAgents(); this.showToast(this.t('agents.deleted')); }
       else this.showToast(this.t('agents.deleteError'), 'error');
+    },
+
+    // ── LLM ──────────────────────────────────────────────
+    async loadLlm() {
+      const r = await this.api('GET', '/api/llm/settings/');
+      if (!r.ok) return;
+      this.llm.data = r.data;
+      this.llm.form = {
+        provider: r.data.provider, api_key: '', base_url: r.data.base_url || '',
+        model: r.data.model || '', effort: r.data.effort || '',
+      };
+      this.llm.models = []; this.llm.modelsError = ''; this.llm.test = null; this.llm.testedForm = '';
+      this.llm.loaded = true;
+    },
+    get llmProvider() {
+      return (this.llm.data?.providers || []).find(p => p.id === this.llm.form.provider) || {};
+    },
+    // Hay clave utilizable sin escribir una: la guardada (mismo proveedor) o la del entorno.
+    get llmHasUsableKey() {
+      const d = this.llm.data || {};
+      return (d.has_api_key && d.provider === this.llm.form.provider) || !!this.llmProvider.has_env_key;
+    },
+    get llmKeyHint() {
+      const d = this.llm.data || {};
+      if (d.has_api_key && d.provider === this.llm.form.provider) return this.t('llm.keySaved');
+      if (this.llmProvider.has_env_key) return this.t('llm.keyFromEnv', { name: this.llmProvider.key_setting });
+      return this.t('llm.keyRequired');
+    },
+    get llmCanCall() {
+      const f = this.llm.form;
+      if (!this.llm.data?.can_manage) return false;
+      if (this.llmProvider.needs_base_url && !f.base_url.trim()) return false;
+      return !!f.api_key.trim() || this.llmHasUsableKey;
+    },
+    selectLlmProvider(id) {
+      if (this.llm.form.provider === id) return;
+      const saved = this.llm.data || {};
+      const same = saved.provider === id;
+      this.llm.form = {
+        provider: id, api_key: '', base_url: same ? (saved.base_url || '') : '',
+        model: same ? (saved.model || '') : '', effort: same ? (saved.effort || '') : '',
+      };
+      this.llm.models = []; this.llm.modelsError = ''; this.llm.test = null;
+    },
+    async loadLlmModels() {
+      this.llm.modelsLoading = true; this.llm.modelsError = '';
+      try {
+        const r = await this.api('POST', '/api/llm/models/', this.llm.form);
+        if (r.ok && r.data?.ok) {
+          this.llm.models = r.data.models || [];
+          if (!this.llm.models.length) this.llm.modelsError = this.t('llm.noModels');
+        } else {
+          this.llm.models = [];
+          this.llm.modelsError = r.data?.error || r.data?.detail || this.t('common.unknownError');
+        }
+      } finally { this.llm.modelsLoading = false; }
+    },
+    async testLlm() {
+      this.llm.testing = true; this.llm.test = null;
+      const tested = JSON.stringify(this.llm.form);
+      try {
+        const r = await this.api('POST', '/api/llm/test/', this.llm.form);
+        this.llm.test = r.ok ? r.data : { ok: false, error: r.data?.detail || r.data?.error || `HTTP ${r.status}` };
+        if (this.llm.test.ok) this.llm.testedForm = tested;
+      } catch (e) { this.llm.test = { ok: false, error: String(e.message || e) }; }
+      finally { this.llm.testing = false; }
+    },
+    async saveLlm() {
+      if (this.llm.testedForm !== JSON.stringify(this.llm.form) && !confirm(this.t('llm.saveUntested'))) return;
+      this.llm.saving = true;
+      try {
+        const r = await this.api('PUT', '/api/llm/settings/', this.llm.form);
+        if (r.ok) {
+          const test = this.llm.test;
+          this.llm.data = r.data;
+          this.llm.form.api_key = '';
+          this.llm.test = test; this.llm.testedForm = JSON.stringify(this.llm.form);
+          this.showToast(this.t('llm.saved'));
+        } else this.showToast(r.data?.error || r.data?.detail || this.t('common.unknownError'), 'error');
+      } finally { this.llm.saving = false; }
+    },
+    async resetLlm() {
+      if (!confirm(this.t('llm.confirmReset'))) return;
+      const r = await this.api('DELETE', '/api/llm/settings/');
+      if (r.ok) { await this.loadLlm(); this.showToast(this.t('llm.resetDone')); }
     },
 
     // ── TOOLS ────────────────────────────────────────────

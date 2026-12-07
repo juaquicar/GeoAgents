@@ -6,6 +6,16 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* **LLM model** page in the viewer: a staff user picks the provider, enters the key (or uses the one from
+  the environment), loads the models that key gives access to, runs a real test call and saves. Saved
+  settings live in the database (`LLMSettings`, migration `0017`), take precedence over the environment
+  and apply without a restart. Endpoints `GET/PUT/DELETE /api/llm/settings/`, `POST /api/llm/models/`
+  and `POST /api/llm/test/`; `AGENTS_LLM_SETTINGS_FROM_DB=false` turns the feature off.
+* PostGIS connection form with a test button: `POST /api/gis/connections/test/` reports the server and
+  PostGIS versions and the schemas and geometry tables of the database, and the viewer lets you choose
+  which schemas and layers enter the agent catalog. A connection stores them in `schemas` and `tables`.
+* Layers from several schemas in one connection; every catalog entry carries its `schema`, and a table
+  name repeated in another schema becomes `<schema>_<table>`.
 * LLM providers: `AGENTS_LLM_PROVIDER` selects OpenAI, Anthropic (official SDK, Messages API, cached system
   prompt), OpenCode Go or any OpenAI-compatible endpoint (`AGENTS_LLM_BASE_URL`).
 * Answer language: `AGENTS_RESPONSE_LANGUAGE` (`auto` by default: the language of the question) and a
@@ -34,6 +44,9 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* GIS connections give up after 10 seconds when the server does not answer, instead of hanging the request.
+* `eval_planner --model` no longer goes through `override_settings`: it uses `use_llm_config(model=...)`,
+  which also works when the LLM settings come from the database.
 * Leaner plans. The planner writes `id`, `name` and `args` per step and adds `required`, `success_criteria`,
   `hypothesis` or `can_replan` only when they differ from the default. A step without `success_criteria`
   gets the criterion of its tool, `depends_on` comes from the `$step:` references, and the plan schema no

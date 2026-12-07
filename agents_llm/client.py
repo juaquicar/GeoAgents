@@ -4,6 +4,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional
 
 from openai import OpenAI
@@ -20,9 +21,13 @@ def _coerce_float(value: Any, default: float) -> float:
 
 
 # ── Proveedores ────────────────────────────────────────────────────────────
-# `AGENTS_LLM_PROVIDER` elige el proveedor. OpenAI, OpenCode Go y cualquier
-# servicio compatible hablan la API de chat completions con el SDK de OpenAI
-# (cambia la URL base y la clave). Anthropic usa su SDK y la Messages API.
+# OpenAI, OpenCode Go y cualquier servicio compatible hablan la API de chat
+# completions con el SDK de OpenAI (cambia la URL base y la clave). Anthropic
+# usa su SDK y la Messages API.
+#
+# La configuración sale, por este orden, de: una configuración puesta para el
+# bloque en curso (use_llm_config: la prueba de conexión, las evals), la
+# guardada desde el visor (LLMSettings) y las variables de entorno.
 
 OPENAI = "openai"
 ANTHROPIC = "anthropic"
@@ -31,21 +36,25 @@ OPENAI_COMPATIBLE = "openai-compatible"
 
 _PROVIDERS = {
     OPENAI: {
+        "label": "OpenAI",
         "key_setting": "OPENAI_API_KEY",
         "base_url": None,
         "default_model": "gpt-4o-mini",
     },
     ANTHROPIC: {
+        "label": "Anthropic",
         "key_setting": "ANTHROPIC_API_KEY",
         "base_url": None,
         "default_model": "claude-opus-5-5",
     },
     OPENCODE_GO: {
+        "label": "OpenCode Go",
         "key_setting": "OPENCODE_API_KEY",
         "base_url": "https://opencode.ai/inference/go/openai/v1",
         "default_model": "glm-5.4",
     },
     OPENAI_COMPATIBLE: {
+        "label": "OpenAI-compatible",
         "key_setting": "AGENTS_LLM_API_KEY",
         "base_url": None,
         "default_model": "",
@@ -57,8 +66,21 @@ _USER_AGENT = "geoagents/0.1"
 _SESSION_ID = uuid.uuid4().hex
 
 
-def llm_provider() -> str:
-    provider = (getattr(settings, "AGENTS_LLM_PROVIDER", "") or OPENAI).strip().lower()
+@dataclass(frozen=True)
+class LLMConfig:
+    provider: str
+    api_key: str = ""
+    base_url: str = ""
+    model: str = ""
+    effort: str = ""
+    source: str = "environment"  # environment | database | override
+
+
+_config_override: ContextVar = ContextVar("_geoagent_llm_config", default=None)
+
+
+def _check_provider(provider: str) -> str:
+    provider = (provider or OPENAI).strip().lower()
     if provider not in _PROVIDERS:
         raise RuntimeError(
             f"Unknown AGENTS_LLM_PROVIDER '{provider}'. Use one of: {', '.join(_PROVIDERS)}"
@@ -66,30 +88,123 @@ def llm_provider() -> str:
     return provider
 
 
+def _env_provider() -> str:
+    return _check_provider(getattr(settings, "AGENTS_LLM_PROVIDER", "") or OPENAI)
+
+
+def env_api_key(provider: str) -> str:
+    """Clave del proveedor en el entorno. La genérica vale para el proveedor del entorno."""
+    generic = getattr(settings, "AGENTS_LLM_API_KEY", "") or ""
+    specific = getattr(settings, _PROVIDERS[provider]["key_setting"], "") or ""
+    if provider == _env_provider():
+        return generic or specific
+    return specific
+
+
+def _env_config() -> LLMConfig:
+    return LLMConfig(
+        provider=_env_provider(),
+        api_key="",
+        base_url=getattr(settings, "AGENTS_LLM_BASE_URL", "") or "",
+        model=getattr(settings, "AGENTS_DEFAULT_LLM_MODEL", "") or "",
+        effort=getattr(settings, "AGENTS_LLM_EFFORT", "") or "",
+    )
+
+
+def stored_llm_settings():
+    """
+    La fila de LLMSettings guardada desde el visor, o None. Nunca falla: sin
+    base de datos (tests sin BD, migración pendiente) manda el entorno.
+    """
+    if not getattr(settings, "AGENTS_LLM_SETTINGS_FROM_DB", True):
+        return None
+    try:
+        from agents_core.models import LLMSettings
+
+        return LLMSettings.objects.filter(pk=LLMSettings.SINGLETON_ID).first()
+    except Exception:
+        return None
+
+
+def llm_config() -> LLMConfig:
+    """Configuración en vigor."""
+    override = _config_override.get()
+    if override is not None:
+        return override
+    row = stored_llm_settings()
+    if row is not None and row.provider:
+        return LLMConfig(
+            provider=_check_provider(row.provider),
+            api_key=row.api_key or "",
+            base_url=row.base_url or "",
+            model=row.model or "",
+            effort=row.effort or "",
+            source="database",
+        )
+    return _env_config()
+
+
+@contextmanager
+def use_llm_config(config: Optional[LLMConfig] = None, **changes):
+    """
+    Usa otra configuración dentro del bloque: una completa (probar un
+    proveedor antes de guardarlo) o la actual con cambios (`model="..."`).
+    """
+    base = config if config is not None else llm_config()
+    token = _config_override.set(replace(base, source="override", **changes))
+    try:
+        yield
+    finally:
+        _config_override.reset(token)
+
+
+def llm_provider() -> str:
+    return llm_config().provider
+
+
 def default_model() -> str:
-    model = getattr(settings, "AGENTS_DEFAULT_LLM_MODEL", "") or ""
-    if not model:
-        model = _PROVIDERS[llm_provider()]["default_model"]
+    cfg = llm_config()
+    model = cfg.model or _PROVIDERS[cfg.provider]["default_model"]
     if not model:
         raise RuntimeError("AGENTS_DEFAULT_LLM_MODEL not configured")
     return model
 
 
+def llm_effort() -> str:
+    return llm_config().effort
+
+
 def _api_key() -> str:
-    provider = llm_provider()
-    key_setting = _PROVIDERS[provider]["key_setting"]
-    key = getattr(settings, "AGENTS_LLM_API_KEY", "") or getattr(settings, key_setting, "") or ""
+    cfg = llm_config()
+    key = cfg.api_key or env_api_key(cfg.provider)
     if not key:
-        raise RuntimeError(f"{key_setting} not configured")
+        raise RuntimeError(f"{_PROVIDERS[cfg.provider]['key_setting']} not configured")
     return key
 
 
 def _base_url() -> Optional[str]:
-    provider = llm_provider()
-    url = getattr(settings, "AGENTS_LLM_BASE_URL", "") or _PROVIDERS[provider]["base_url"]
-    if provider == OPENAI_COMPATIBLE and not url:
+    cfg = llm_config()
+    url = cfg.base_url or _PROVIDERS[cfg.provider]["base_url"]
+    if cfg.provider == OPENAI_COMPATIBLE and not url:
         raise RuntimeError("AGENTS_LLM_BASE_URL not configured")
     return url or None
+
+
+def providers_catalog() -> List[Dict[str, Any]]:
+    """Proveedores disponibles, para el formulario del visor."""
+    return [
+        {
+            "id": provider,
+            "label": spec["label"],
+            "default_model": spec["default_model"],
+            "default_base_url": spec["base_url"] or "",
+            "needs_base_url": provider == OPENAI_COMPATIBLE,
+            "supports_effort": provider == ANTHROPIC,
+            "key_setting": spec["key_setting"],
+            "has_env_key": bool(env_api_key(provider)),
+        }
+        for provider, spec in _PROVIDERS.items()
+    ]
 
 
 # ── Cliente compartido ─────────────────────────────────────────────────────
@@ -136,6 +251,9 @@ def get_llm_client():
     """Cliente del proveedor configurado (OpenAI o Anthropic)."""
     global _client, _client_cfg
     cfg = _client_config()
+    if _config_override.get() is not None and cfg != _client_cfg:
+        # Una configuración de prueba no sustituye al cliente compartido.
+        return _build_client(cfg)
     with _client_lock:
         if _client is None or _client_cfg != cfg:
             _client = _build_client(cfg)
@@ -150,6 +268,29 @@ def get_openai_client():
 def get_openai_client_with_timeout(timeout: float):
     # with_options comparte el pool de conexiones del cliente base.
     return get_openai_client().with_options(timeout=timeout)
+
+
+# Modelos de OpenAI que no sirven para chat: fuera de la lista del visor.
+_NOT_CHAT_MODELS = (
+    "embedding", "whisper", "tts", "dall-e", "image", "audio", "realtime",
+    "moderation", "transcribe", "sora", "babbage", "davinci", "search",
+)
+
+
+def list_models(limit: int = 500) -> List[str]:
+    """Modelos que ofrece el proveedor de la configuración en vigor."""
+    provider = llm_provider()
+    client = get_llm_client().with_options(timeout=20.0, max_retries=0)
+    names = []
+    for model in client.models.list():
+        name = getattr(model, "id", None)
+        if name:
+            names.append(str(name))
+        if len(names) >= limit:
+            break
+    if provider == OPENAI:
+        names = [n for n in names if not any(part in n.lower() for part in _NOT_CHAT_MODELS)]
+    return sorted(set(names))
 
 
 # ── Registro de consumo ────────────────────────────────────────────────────
@@ -302,7 +443,7 @@ def _anthropic_text(
         "messages": [{"role": "user", "content": user_prompt}],
     }
     output_config: Dict[str, Any] = {}
-    effort = getattr(settings, "AGENTS_LLM_EFFORT", "") or ""
+    effort = llm_effort()
     if effort:
         output_config["effort"] = effort
     if json_schema and model not in _no_json_schema_models:

@@ -229,3 +229,53 @@ class GisLayerTileAPIView(_AgentGisContextMixin, APIView):
         # Caché corta y privada: las teselas dependen del usuario y de datos vivos.
         response["Cache-Control"] = "private, max-age=60"
         return response
+
+
+class GisConnectionTestAPIView(APIView):
+    """
+    POST /api/gis/connections/test/
+
+    Body: {"connection": {host, port, db_name, user, password, sslmode}, "agent_id": 3}
+
+    Prueba la conexión y devuelve los esquemas y las tablas con geometría que
+    contiene, para elegir en el visor qué entra en el catálogo del agente. Con
+    `agent_id` y la contraseña vacía se usa la guardada en ese agente, si la
+    conexión sigue apuntando al mismo servidor y usuario.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from agents_core.access import can_manage_agent, visible_agents
+        from .inspect import probe_connection
+
+        conn = request.data.get("connection")
+        if not isinstance(conn, dict):
+            return Response({"error": "connection must be an object"}, status=400)
+        conn = {k: v for k, v in conn.items() if not str(k).startswith("_")}
+        missing = [k for k in ("host", "db_name", "user") if not str(conn.get(k) or "").strip()]
+        if missing:
+            return Response({"ok": False, "error": f"Missing: {', '.join(missing)}"})
+
+        agent_id = request.data.get("agent_id")
+        if agent_id and not conn.get("password"):
+            agent = visible_agents(request.user).filter(pk=agent_id).first()
+            if agent is None or not can_manage_agent(request.user, agent):
+                return Response({"error": "Agent not found"}, status=404)
+            alias = conn.get("alias") or "default"
+            for stored in agent.gis_db_connections or []:
+                if (stored.get("alias") or "default") != alias:
+                    continue
+                same_target = all(
+                    str(stored.get(k) or "") == str(conn.get(k) or "")
+                    for k in ("host", "port", "db_name", "user")
+                )
+                if same_target:
+                    conn["password"] = stored.get("password") or ""
+
+        try:
+            result = probe_connection(conn)
+        except Exception as exc:
+            message = (str(exc).strip() or type(exc).__name__)[:600]
+            return Response({"ok": False, "error": message})
+        return Response({"ok": True, **result})

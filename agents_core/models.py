@@ -70,6 +70,39 @@ class Agent(models.Model):
         return self.name
 
 
+class LLMSettings(models.Model):
+    """
+    Proveedor y modelo del LLM elegidos desde el visor. Hay una sola fila; si
+    no existe, la configuración sale de las variables de entorno.
+
+    `api_key` vacía = usar la clave del proveedor que haya en el entorno. La
+    API nunca la devuelve (solo `has_api_key`).
+    """
+
+    SINGLETON_ID = 1
+
+    provider = models.CharField(max_length=32)
+    api_key = models.TextField(blank=True, default="")
+    base_url = models.CharField(max_length=500, blank=True, default="")
+    model = models.CharField(max_length=200, blank=True, default="")
+    effort = models.CharField(max_length=16, blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "LLM settings"
+        verbose_name_plural = "LLM settings"
+
+    def save(self, *args, **kwargs):
+        self.pk = self.SINGLETON_ID
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.provider} / {self.model or 'default model'}"
+
+
 class Run(models.Model):
     """
     Ejecución de un agente sobre un input.

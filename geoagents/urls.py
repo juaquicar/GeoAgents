@@ -8,6 +8,7 @@ urlpatterns = [
     path("api/", include("agents_core.urls")),
     path("api/", include("agents_tools.urls")),
     path("api/", include("agents_gis.urls")),
+    path("api/", include("agents_llm.urls")),
     path("api/token/", obtain_auth_token),
     path("", TemplateView.as_view(template_name="index.html"), name="frontend"),
 ]

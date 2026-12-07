@@ -79,7 +79,7 @@ def _normalize_verification_summary(summary, *, ensure_placeholder=False):
 
 
 # Claves de una conexión GIS que puede ver quien solo usa el agente.
-_PUBLIC_CONNECTION_KEYS = ("alias", "schema", "is_default")
+_PUBLIC_CONNECTION_KEYS = ("alias", "schema", "schemas", "is_default")
 
 
 class AgentSerializer(serializers.ModelSerializer):
@@ -133,7 +133,21 @@ class AgentSerializer(serializers.ModelSerializer):
         for conn in value:
             if not isinstance(conn, dict):
                 raise serializers.ValidationError("Cada conexión debe ser un objeto.")
-            conn = {k: v for k, v in conn.items() if k != "has_password"}
+            # Fuera lo que solo es estado del formulario del visor ("_...").
+            conn = {
+                k: v for k, v in conn.items()
+                if k != "has_password" and not str(k).startswith("_")
+            }
+            for key in ("schemas", "tables"):
+                if key in conn:
+                    items = conn[key]
+                    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+                        raise serializers.ValidationError(f"'{key}' debe ser una lista de nombres.")
+                    conn[key] = list(dict.fromkeys(i.strip() for i in items if i.strip()))
+            if conn.get("schemas"):
+                # `schema` es el esquema por defecto de la conexión.
+                if conn.get("schema") not in conn["schemas"]:
+                    conn["schema"] = conn["schemas"][0]
             alias = conn.get("alias") or "default"
             if alias in seen:
                 raise serializers.ValidationError(f"Alias de conexión duplicado: {alias}")

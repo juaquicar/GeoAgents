@@ -12,7 +12,6 @@ import json
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from django.test.utils import override_settings
 
 from agents_llm.evals import load_suite, run_suite
 
@@ -53,7 +52,7 @@ class Command(BaseCommand):
             for failure in result["failures"]:
                 self.stdout.write(f"        {failure}")
 
-        with override_settings(AGENTS_DEFAULT_LLM_MODEL=model):
+        with llm_client.use_llm_config(model=model):
             report = run_suite(suite, only=opts["only"] or None, repeat=opts["repeat"], on_result=show)
         report["model"] = model
 

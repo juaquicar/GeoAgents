@@ -258,6 +258,9 @@ OPENCODE_API_KEY = os.getenv("OPENCODE_API_KEY", "")
 # Esfuerzo de razonamiento para Claude (low, medium, high, xhigh, max). Vacío =
 # el valor por defecto del modelo.
 AGENTS_LLM_EFFORT = os.getenv("AGENTS_LLM_EFFORT", "")
+# El visor puede guardar proveedor, clave y modelo en la base de datos, y eso
+# manda sobre las variables de arriba. Con false solo cuenta el entorno.
+AGENTS_LLM_SETTINGS_FROM_DB = _env_bool("AGENTS_LLM_SETTINGS_FROM_DB", True)
 GIS_MAP_LAYER_MAX_FEATURES = int(os.getenv("GIS_MAP_LAYER_MAX_FEATURES", "1000"))
 # Teselas vectoriales (MVT) del visor: zoom mínimo al que se sirven, máximo de
 # features por tesela y capa (0 = sin límite) y de atributos por feature.

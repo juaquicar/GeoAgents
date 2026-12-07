@@ -202,6 +202,10 @@ GET  /api/runs/{id}/geojson/          result features for the map
 
 GET  /api/tools/                      tool catalog
 GET  /api/gis/layers/                 layers of an agent
+POST /api/gis/connections/test/       test a PostGIS connection; lists its schemas and geometry tables
+GET  /api/llm/settings/               LLM provider and model in use (PUT to change them, staff only)
+POST /api/llm/models/                 models offered by a provider
+POST /api/llm/test/                   real call to check a provider and model before saving
 GET  /api/gis/tiles/{agent}/{layer}/{z}/{x}/{y}.mvt
 ```
 
@@ -241,6 +245,7 @@ Settings are read from `.env`. [`.env.example`](.env.example) has the full list;
 | `DJANGO_DEBUG` | `true` for local development |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | Required when `DJANGO_DEBUG` is not `true` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | GeoAgents own database |
+| `AGENTS_LLM_SETTINGS_FROM_DB` | Let the LLM settings saved from the viewer override the environment (default `true`) |
 | `AGENTS_LLM_STRUCTURED_OUTPUTS` | Send a JSON schema to the LLM (default `true`; models without support fall back to plain JSON mode) |
 | `AGENTS_GIS_STATEMENT_TIMEOUT_MS` | Per-statement limit for GIS queries (default 30 s) |
 | `AGENTS_RUN_EXECUTOR` | Who executes background runs: `thread` (default) or `worker` (database queue + `python manage.py run_worker`) |
@@ -256,6 +261,8 @@ Settings are read from `.env`. [`.env.example`](.env.example) has the full list;
 | Anthropic | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` | Messages API through the official SDK, with the system prompt cached. `AGENTS_LLM_EFFORT` sets the reasoning effort |
 | OpenCode Go | `opencode-go` | `OPENCODE_API_KEY` | `glm-5.4` | OpenAI-compatible endpoint of the [OpenCode Go](https://opencode.ai/docs/go/) subscription. Check its terms of use: it is meant for coding agents |
 | Any OpenAI-compatible API | `openai-compatible` | `AGENTS_LLM_API_KEY` | none: set `AGENTS_DEFAULT_LLM_MODEL` | Needs `AGENTS_LLM_BASE_URL` |
+
+A staff user can also choose the provider, key and model from the viewer (**LLM model** page): it lists the models the key gives access to and runs a real test call before saving. What is saved there is stored in the database and takes precedence over these variables, with no restart; `AGENTS_LLM_SETTINGS_FROM_DB=false` turns that off. The key is stored in clear text in the application database, like the GIS connection passwords, and the API never returns it.
 
 Parameters a model rejects (`temperature`, JSON schema) are dropped automatically after the first refusal. The planner evals (below) are the way to check a model before relying on it.
 
