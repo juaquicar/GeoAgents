@@ -237,6 +237,7 @@ Settings are read from `.env`. [`.env.example`](.env.example) has the full list;
 | `AGENTS_DEFAULT_LLM_MODEL` | Model used by the planner and the synthesizer (empty = the provider's default) |
 | `AGENTS_LLM_BASE_URL` | Endpoint for `openai-compatible` (Ollama, vLLM, LiteLLM, OpenRouter...) |
 | `AGENTS_RESPONSE_LANGUAGE` | Language of the answers: `auto` (default, the language of the question), a code such as `es` or `en`, or a language name |
+| `AGENTS_SYNTHESIZER_MAX_ITEMS` | Results per list that the answer can name (default `25`). Longer lists are cut and the answer says so |
 | `DJANGO_DEBUG` | `true` for local development |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | Required when `DJANGO_DEBUG` is not `true` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | GeoAgents own database |

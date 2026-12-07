@@ -4,10 +4,13 @@ Tests del sintetizador LLM: extracción de hechos estructurados desde outputs de
 Ejecutar:
     python manage.py test tests.test_llm_synthesizer
 """
-from django.test import SimpleTestCase
+import json
+
+from django.test import SimpleTestCase, override_settings
 
 from agents_llm.synthesizer import (
     extract_structured_facts,
+    build_synthesizer_user_prompt,
     build_tool_facts,
 )
 
@@ -78,10 +81,11 @@ class SynthesizerFactsExtractionTests(SimpleTestCase):
         self.assertEqual(len(facts), 1)
         self.assertEqual(facts[0]["tool"], "spatial.query_layer")
         self.assertEqual(facts[0]["total_features"], 2)
-        self.assertEqual(len(facts[0]["sample"]), 2)
-        # lon/lat deben aparecer en la muestra (no centroid anidado)
-        self.assertEqual(facts[0]["sample"][0]["lon"], -6.0)
-        self.assertEqual(facts[0]["sample"][0]["lat"], 37.0)
+        self.assertEqual(len(facts[0]["items"]), 2)
+        # lon/lat deben aparecer en la lista (no centroid anidado)
+        self.assertEqual(facts[0]["items"][0]["lon"], -6.0)
+        self.assertEqual(facts[0]["items"][0]["lat"], 37.0)
+        self.assertTrue(facts[0]["list_complete"])
 
     def test_query_layer_facts_text_uses_lon_lat(self):
         step = {
@@ -254,3 +258,124 @@ class SynthesizerFactsExtractionTests(SimpleTestCase):
         ]
         self.assertEqual(extract_structured_facts(steps), [])
         self.assertEqual(build_tool_facts(steps), [])
+
+
+def _within_distance_step(n, total=None):
+    return {
+        "type": "tool",
+        "ok": True,
+        "name": "spatial.within_distance",
+        "data": {
+            "source_layer": "clients",
+            "reference_layer": "nodes",
+            "distance_m": 50,
+            "total_within_distance": n if total is None else total,
+            "features": [
+                {"fid": i, "name": f"ONT-{i:03d}", "centroid_lon": -6.0, "centroid_lat": 37.0}
+                for i in range(1, n + 1)
+            ],
+        },
+    }
+
+
+class SynthesizerListingTests(SimpleTestCase):
+    """El LLM ve la lista entera o sabe que solo ve una parte."""
+
+    def test_short_list_is_passed_in_full(self):
+        fact = extract_structured_facts([_within_distance_step(10)])[0]
+        self.assertEqual([f["name"] for f in fact["features"]],
+                         [f"ONT-{i:03d}" for i in range(1, 11)])
+        self.assertEqual(fact["listed"], 10)
+        self.assertEqual(fact["listed_total"], 10)
+        self.assertTrue(fact["list_complete"])
+
+    @override_settings(AGENTS_SYNTHESIZER_MAX_ITEMS=4)
+    def test_long_list_is_cut_and_flagged(self):
+        fact = extract_structured_facts([_within_distance_step(10)])[0]
+        self.assertEqual(len(fact["features"]), 4)
+        self.assertEqual(fact["listed"], 4)
+        self.assertEqual(fact["listed_total"], 10)
+        self.assertFalse(fact["list_complete"])
+
+    def test_tool_limit_counts_as_incomplete(self):
+        # La tool devolvió 10 filas (su LIMIT) pero hay 60 en total.
+        fact = extract_structured_facts([_within_distance_step(10, total=60)])[0]
+        self.assertEqual(fact["listed"], 10)
+        self.assertEqual(fact["listed_total"], 60)
+        self.assertFalse(fact["list_complete"])
+
+    def test_geometry_and_nulls_are_dropped(self):
+        step = {
+            "type": "tool",
+            "ok": True,
+            "name": "spatial.query_layer",
+            "data": {
+                "layer": "zones",
+                "count_total": 1,
+                "items": [{
+                    "id": 1, "name": "Z1", "category": "urban", "owner": None,
+                    "area_m2": 1234.56789012, "geom_geojson": "{" + "x" * 5000 + "}",
+                }],
+            },
+        }
+        item = extract_structured_facts([step])[0]["items"][0]
+        self.assertEqual(item, {"id": 1, "name": "Z1", "category": "urban", "area_m2": 1234.56789})
+
+    def test_list_respects_the_size_budget(self):
+        step = {
+            "type": "tool",
+            "ok": True,
+            "name": "spatial.query_layer",
+            "data": {
+                "layer": "big",
+                "count_total": 20,
+                "items": [{"id": i, "notes": "n" * 190, "more": "m" * 190, "extra": "e" * 190}
+                          for i in range(20)],
+            },
+        }
+        fact = extract_structured_facts([step])[0]
+        self.assertLess(fact["listed"], 20)
+        self.assertGreater(fact["listed"], 0)
+        self.assertFalse(fact["list_complete"])
+        self.assertLess(len(json.dumps(fact["items"])), 9000)
+
+    def test_every_listing_tool_reports_completeness(self):
+        rows = [{"id": i, "name": f"n{i}", "count": i} for i in range(1, 8)]
+        cases = {
+            "spatial.query_layer": {"layer": "l", "items": rows},
+            "spatial.nearby": {"layer": "l", "items": rows},
+            "spatial.buffer": {"target_layer": "l", "count_total": 7, "items": rows},
+            "spatial.intersects": {"items": [{"source_id": i, "target_id": i} for i in range(7)]},
+            "spatial.aggregate": {"layer": "l", "group_by": ["name"], "groups": rows},
+            "spatial.dissolve": {"layer": "l", "dissolved_features": rows},
+            "spatial.centroid": {"layer": "l", "items": rows},
+            "spatial.count_within": {"items": rows},
+            "spatial.spatial_join": {"items": rows},
+            "spatial.clip": {"items": rows},
+            "spatial.grid_stats": {"cells": rows},
+            "spatial.voronoi": {"polygons": rows},
+            "spatial.measure": {"group_by": "name", "groups": rows},
+            "spatial.nearest_neighbor": {"pairs": rows},
+            "spatial.within_distance": {"features": rows},
+            "spatial.topology_check": {"invalid_features": rows, "invalid_geometry_count": 7},
+        }
+        for tool, data in cases.items():
+            with self.subTest(tool=tool):
+                fact = extract_structured_facts(
+                    [{"type": "tool", "ok": True, "name": tool, "data": data}]
+                )[0]
+                self.assertEqual(fact["listed"], 7)
+                self.assertEqual(fact["listed_total"], 7)
+                self.assertTrue(fact["list_complete"])
+
+    def test_prompt_carries_the_full_list(self):
+        prompt = build_synthesizer_user_prompt(
+            goal="Which clients are within 50 m of a node?",
+            agent_name="demo",
+            agent_profile="compact",
+            plan={"steps": [{"type": "tool", "name": "spatial.within_distance"}]},
+            step_outputs=[_within_distance_step(10)],
+        )
+        payload = json.loads(prompt)
+        self.assertEqual(len(payload["structured_facts"][0]["features"]), 10)
+        self.assertIn("ONT-010", prompt)

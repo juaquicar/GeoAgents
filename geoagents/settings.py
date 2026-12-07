@@ -284,6 +284,9 @@ AGENTS_RUN_STALE_AFTER_S = int(os.getenv("AGENTS_RUN_STALE_AFTER_S", "900"))
 AGENTS_SYNTHESIZER_TIMEOUT_SECONDS = float(
     os.getenv("AGENTS_SYNTHESIZER_TIMEOUT_SECONDS", "120")
 )
+# Elementos de cada lista de resultados que ve el sintetizador. Las listas más
+# cortas llegan enteras; las más largas se cortan y la respuesta lo indica.
+AGENTS_SYNTHESIZER_MAX_ITEMS = int(os.getenv("AGENTS_SYNTHESIZER_MAX_ITEMS", "25"))
 # Idioma de las respuestas: "auto" (el del objetivo), un código ("es", "en") o
 # un nombre. Un run puede pedir otro con el campo "language" de su entrada.
 AGENTS_RESPONSE_LANGUAGE = os.getenv("AGENTS_RESPONSE_LANGUAGE", "auto")

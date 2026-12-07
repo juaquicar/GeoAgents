@@ -34,6 +34,12 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Changed
 
+* The synthesizer sees whole result lists instead of the first 3 to 10 elements: up to
+  `AGENTS_SYNTHESIZER_MAX_ITEMS` (25) per list, with every attribute the tool returned and without
+  geometries. Each list says how many elements it holds and how many exist, so an answer names all the
+  results or states that it shows a part. Before, a question such as "which clients are within 50 m"
+  got 5 names out of 10.
+
 * Planner prompt rewritten: tools are listed as one-line signatures instead of full JSON Schemas, everything
   that is stable for an agent (rules, tools, examples, layers) moved to the system prompt so providers cache
   it, and the request carries only the goal and its context. About 8,000 input tokens per plan instead of

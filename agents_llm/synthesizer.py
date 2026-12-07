@@ -36,6 +36,17 @@ Rules per tool:
 - spatial.difference: original area, remaining area and how many features were subtracted.
 - spatial.grid_stats: cells with the highest concentration, cell size and number of non-empty cells.
 - spatial.cluster_dbscan: number of clusters, the largest one and the outliers, with the eps_m and min_points used.
+- spatial.within_distance: how many source_layer features lie within distance_m of reference_layer, and which ones.
+- spatial.nearest_neighbor: the pairs found and their distances; the closest and the farthest when relevant.
+- spatial.measure: totals or the per-group lengths, areas or counts, with units.
+- spatial.overlay: the mode and the resulting area, or that there is no overlap.
+- spatial.topology_check: features checked, invalid geometries and overlapping pairs.
+
+Lists:
+- A structured fact carries one list of results with `listed` (elements in the list), `listed_total` (elements that exist) and `list_complete`.
+- If list_complete is true the list holds every result: when the goal asks which elements, name all of them, not a few examples.
+- If list_complete is false, give the total and say that only the first `listed` are shown. Never present a partial list as the full result.
+- Identify elements by name or label when they have one, otherwise by id.
 
 Verification:
 - verification_summary takes priority over any free interpretation.
@@ -89,6 +100,69 @@ def _safe_get(data: Any, path: List[Any], default=None):
         if cur is None:
             return default
     return cur
+
+
+# Claves con geometría: pesan mucho y el synthesizer no las necesita.
+_GEOMETRY_KEYS = {"geom", "geometry", "geojson", "geom_geojson", "hull_geom", "wkt"}
+_MAX_TEXT_CHARS = 200
+_MAX_NESTED_ITEMS = 20
+_LIST_CHAR_BUDGET = 8000  # tope de caracteres JSON por lista enviada al LLM
+
+
+def _max_items() -> int:
+    """Elementos por lista que ve el synthesizer (AGENTS_SYNTHESIZER_MAX_ITEMS)."""
+    from django.conf import settings as dj_settings
+
+    try:
+        return max(1, int(getattr(dj_settings, "AGENTS_SYNTHESIZER_MAX_ITEMS", 25)))
+    except (TypeError, ValueError):
+        return 25
+
+
+def _slim(value: Any) -> Any:
+    """Quita geometrías y nulos, redondea decimales y acorta textos largos."""
+    if isinstance(value, float):
+        return round(value, 6)
+    if isinstance(value, str):
+        if len(value) > _MAX_TEXT_CHARS:
+            return value[:_MAX_TEXT_CHARS] + "…"
+        return value
+    if isinstance(value, dict):
+        return {
+            k: _slim(v)
+            for k, v in value.items()
+            if k not in _GEOMETRY_KEYS and v is not None
+        }
+    if isinstance(value, (list, tuple)):
+        return [_slim(v) for v in value[:_MAX_NESTED_ITEMS]]
+    return value
+
+
+def _listing(fact: Dict[str, Any], key: str, items: Any, total: Any = None) -> Dict[str, Any]:
+    """
+    Pone en fact[key] la lista que verá el LLM y dice si está completa:
+    `listed` elementos de `listed_total`, `list_complete` cuando no falta
+    ninguno. Así la respuesta puede enumerar todos los resultados o avisar
+    de que solo muestra una parte, en vez de dar una muestra por el total.
+    """
+    items = list(items or [])
+    shown: List[Any] = []
+    used = 0
+    for item in items[: _max_items()]:
+        slim = _slim(item)
+        used += len(json.dumps(slim, ensure_ascii=False, default=str))
+        if shown and used > _LIST_CHAR_BUDGET:
+            break
+        shown.append(slim)
+
+    if isinstance(total, bool) or not isinstance(total, int) or total < len(items):
+        total = len(items)
+
+    fact[key] = shown
+    fact["listed"] = len(shown)
+    fact["listed_total"] = total
+    fact["list_complete"] = len(shown) >= total
+    return fact
 
 
 def _facts_from_spatial_summary(data: Dict[str, Any]) -> List[str]:
@@ -421,24 +495,24 @@ def _facts_from_centroid(data: Dict[str, Any]) -> List[str]:
 def _extract_dissolve_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
     features = data.get("dissolved_features") or []
-    return {
+    total = data.get("total_groups", len(features))
+    return _listing({
         "tool": "spatial.dissolve",
         "layer": data.get("layer"),
         "dissolve_field": data.get("dissolve_field"),
-        "total_groups": data.get("total_groups", len(features)),
-        "groups_sample": features[:10],
-    }
+        "total_groups": total,
+    }, "groups", features, total)
 
 
 def _extract_centroid_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
     items = data.get("items") or []
-    return {
+    total = data.get("count_total", len(items))
+    return _listing({
         "tool": "spatial.centroid",
         "layer": data.get("layer"),
-        "count_total": data.get("count_total", len(items)),
-        "items_sample": items[:10],
-    }
+        "count_total": total,
+    }, "items", items, total)
 
 
 def _facts_from_count_within(data: Dict[str, Any]) -> List[str]:
@@ -542,35 +616,32 @@ def _facts_from_cluster_dbscan(data: Dict[str, Any]) -> List[str]:
 
 def _extract_count_within_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.count_within",
         "source_layer": data.get("source_layer"),
         "target_layer": data.get("target_layer"),
-        "items": (data.get("items") or [])[:10],
-    }
+    }, "items", data.get("items"), data.get("count_total"))
 
 
 def _extract_spatial_join_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.spatial_join",
         "source_layer": data.get("source_layer"),
         "join_layer": data.get("join_layer"),
         "join_type": data.get("join_type"),
         "count_total": data.get("count_total"),
-        "items_sample": (data.get("items") or [])[:5],
-    }
+    }, "items", data.get("items"), data.get("count_total"))
 
 
 def _extract_clip_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.clip",
         "source_layer": data.get("source_layer"),
         "clip_layer": data.get("clip_layer"),
         "count_total": data.get("count_total"),
-        "items_sample": (data.get("items") or [])[:5],
-    }
+    }, "items", data.get("items"), data.get("count_total"))
 
 
 def _extract_difference_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -588,13 +659,13 @@ def _extract_difference_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
 def _extract_grid_stats_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
     cells = data.get("cells") or []
-    return {
+    non_empty = data.get("non_empty_cells", len(cells))
+    return _listing({
         "tool": "spatial.grid_stats",
         "layer": data.get("layer"),
         "cell_size_m": data.get("cell_size_m"),
-        "non_empty_cells": data.get("non_empty_cells", len(cells)),
-        "top_cells": cells[:10],
-    }
+        "non_empty_cells": non_empty,
+    }, "top_cells", cells, non_empty)
 
 
 def _extract_cluster_dbscan_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -659,12 +730,11 @@ def _facts_from_voronoi(data: Dict[str, Any]) -> List[str]:
 def _extract_voronoi_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
     polys = data.get("polygons") or []
-    return {
+    return _listing({
         "tool": "spatial.voronoi",
         "layer": data.get("layer"),
         "polygon_count": data.get("polygon_count"),
-        "polygons_sample": polys[:5],
-    }
+    }, "polygons", polys, data.get("polygon_count"))
 
 
 def _facts_from_measure(data: Dict[str, Any]) -> List[str]:
@@ -712,14 +782,13 @@ def _facts_from_measure(data: Dict[str, Any]) -> List[str]:
 
 def _extract_measure_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.measure",
         "layer": data.get("layer"),
         "geometry_type": data.get("geometry_type"),
         "group_by": data.get("group_by"),
         "totals": data.get("totals"),
-        "groups_sample": (data.get("groups") or [])[:10],
-    }
+    }, "groups", data.get("groups"))
 
 
 def _facts_from_overlay(data: Dict[str, Any]) -> List[str]:
@@ -775,13 +844,13 @@ def _facts_from_nearest_neighbor(data: Dict[str, Any]) -> List[str]:
 
 def _extract_nearest_neighbor_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.nearest_neighbor",
         "source_layer": data.get("source_layer"),
         "neighbor_layer": data.get("neighbor_layer"),
+        "max_distance_m": data.get("max_distance_m"),
         "pair_count": data.get("pair_count"),
-        "pairs_sample": (data.get("pairs") or [])[:5],
-    }
+    }, "pairs", data.get("pairs"), data.get("pair_count"))
 
 
 def _facts_from_within_distance(data: Dict[str, Any]) -> List[str]:
@@ -798,14 +867,13 @@ def _facts_from_within_distance(data: Dict[str, Any]) -> List[str]:
 
 def _extract_within_distance_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.within_distance",
         "source_layer": data.get("source_layer"),
         "reference_layer": data.get("reference_layer"),
         "distance_m": data.get("distance_m"),
         "total_within_distance": data.get("total_within_distance"),
-        "features_sample": (data.get("features") or [])[:5],
-    }
+    }, "features", data.get("features"), data.get("total_within_distance"))
 
 
 def _facts_from_topology_check(data: Dict[str, Any]) -> List[str]:
@@ -829,15 +897,14 @@ def _facts_from_topology_check(data: Dict[str, Any]) -> List[str]:
 
 def _extract_topology_check_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     data = step_output.get("data") or {}
-    return {
+    return _listing({
         "tool": "spatial.topology_check",
         "layer": data.get("layer"),
         "total_features_checked": data.get("total_features_checked"),
         "invalid_geometry_count": data.get("invalid_geometry_count"),
         "is_topologically_clean": data.get("is_topologically_clean"),
-        "invalid_features": (data.get("invalid_features") or [])[:10],
         "overlapping_pairs_count": data.get("overlapping_pairs_count"),
-    }
+    }, "invalid_features", data.get("invalid_features"), data.get("invalid_geometry_count"))
 
 
 def _extract_intersects_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -850,7 +917,7 @@ def _extract_intersects_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
         total = len(features)
 
     pairs = []
-    for feat in features[:10]:
+    for feat in features[: _max_items()]:
         source_name = feat.get("source_name") or feat.get("source_label") or feat.get("left_name") or feat.get("source_id")
         target_name = feat.get("target_name") or feat.get("target_label") or feat.get("right_name") or feat.get("target_id")
         geom_type = feat.get("intersection_geom_type") or feat.get("geom_type") or feat.get("geometry_type")
@@ -862,15 +929,14 @@ def _extract_intersects_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
             }
         )
 
-    return {
+    return _listing({
         "tool": "spatial.intersects",
         "total_matches": total,
         "source_layer": data.get("source_layer"),
         "target_layer": data.get("target_layer"),
-        "pairs": pairs,
         "supports_intersection": True,
         "supports_containment": False,
-    }
+    }, "pairs", pairs, total)
 
 
 def _extract_query_layer_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -882,32 +948,11 @@ def _extract_query_layer_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     if total is None:
         total = len(items)
 
-    sample = []
-    for feat in items[:3]:
-        lon = feat.get("lon")
-        lat = feat.get("lat")
-        sample.append(
-            {
-                "id": feat.get("id"),
-                "name": feat.get("name"),
-                "geom_type": feat.get("geom_type") or feat.get("geometry_type"),
-                "lon": lon,
-                "lat": lat,
-                "length_m": feat.get("length_m"),
-                "area_m2": feat.get("area_m2"),
-            }
-        )
-
-    # Todos los IDs — el LLM los necesita para generar WHERE id IN (...)
-    all_ids = [feat.get("id") for feat in items if feat.get("id") is not None]
-
-    return {
+    return _listing({
         "tool": "spatial.query_layer",
         "layer": data.get("layer"),
         "total_features": total,
-        "result_ids": all_ids[:50],
-        "sample": sample,
-    }
+    }, "items", items, total)
 
 
 def _extract_nearby_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -919,17 +964,6 @@ def _extract_nearby_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     if total is None:
         total = len(items)
 
-    sample = []
-    for feat in items[:3]:
-        sample.append(
-            {
-                "id": feat.get("id"),
-                "name": feat.get("name"),
-                "distance_m": feat.get("distance_m"),
-                "geom_type": feat.get("geom_type") or feat.get("geometry_type"),
-            }
-        )
-
     closest = None
     if items:
         f = items[0]
@@ -938,18 +972,14 @@ def _extract_nearby_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
             "distance_m": f.get("distance_m"),
         }
 
-    all_ids = [feat.get("id") for feat in items if feat.get("id") is not None]
-
-    return {
+    return _listing({
         "tool": "spatial.nearby",
         "layer": data.get("layer"),
         "radius_m": data.get("radius_m"),
         "point": data.get("point"),
         "total_features": total,
-        "result_ids": all_ids[:50],
         "closest": closest,
-        "sample": sample,
-    }
+    }, "items", items, total)
 
 
 def _extract_context_pack_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -1041,15 +1071,15 @@ def _extract_aggregate_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
             if alias in g:
                 top_group[alias] = g[alias]
 
-    return {
+    total = data.get("total_groups", len(groups))
+    return _listing({
         "tool": "spatial.aggregate",
         "layer": data.get("layer"),
         "group_by": group_by,
         "aggs": [{"func": a.get("func"), "field": a.get("field")} for a in aggs],
-        "total_groups": data.get("total_groups", len(groups)),
+        "total_groups": total,
         "top_group": top_group,
-        "groups_sample": groups[:10],
-    }
+    }, "groups", groups, total)
 
 
 def _extract_buffer_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -1065,15 +1095,15 @@ def _extract_buffer_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
             "distance_m": f.get("distance_m"),
         }
 
-    return {
+    total = data.get("count_total", 0)
+    return _listing({
         "tool": "spatial.buffer",
         "target_layer": data.get("target_layer"),
         "buffer_m": data.get("buffer_m"),
         "source": source,
-        "count_total": data.get("count_total", 0),
+        "count_total": total,
         "closest": closest,
-        "items_sample": items[:10],
-    }
+    }, "items", items, total)
 
 
 def _extract_route_cost_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
@@ -1095,62 +1125,69 @@ def _extract_route_cost_facts(step_output: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+_STRUCTURED_FACTS = {
+    "spatial.intersects": _extract_intersects_facts,
+    "spatial.query_layer": _extract_query_layer_facts,
+    "spatial.nearby": _extract_nearby_facts,
+    "spatial.context_pack": _extract_context_pack_facts,
+    "spatial.network_trace": _extract_network_trace_facts,
+    "spatial.aggregate": _extract_aggregate_facts,
+    "spatial.buffer": _extract_buffer_facts,
+    "spatial.route_cost": _extract_route_cost_facts,
+    "spatial.dissolve": _extract_dissolve_facts,
+    "spatial.centroid": _extract_centroid_facts,
+    "spatial.count_within": _extract_count_within_facts,
+    "spatial.spatial_join": _extract_spatial_join_facts,
+    "spatial.clip": _extract_clip_facts,
+    "spatial.difference": _extract_difference_facts,
+    "spatial.grid_stats": _extract_grid_stats_facts,
+    "spatial.cluster_dbscan": _extract_cluster_dbscan_facts,
+    "spatial.convex_hull": _extract_convex_hull_facts,
+    "spatial.voronoi": _extract_voronoi_facts,
+    "spatial.measure": _extract_measure_facts,
+    "spatial.overlay": _extract_overlay_facts,
+    "spatial.nearest_neighbor": _extract_nearest_neighbor_facts,
+    "spatial.within_distance": _extract_within_distance_facts,
+    "spatial.topology_check": _extract_topology_check_facts,
+}
+
+_TEXT_FACTS = {
+    "spatial.summary": _facts_from_spatial_summary,
+    "spatial.context_pack": _facts_from_context_pack,
+    "spatial.intersects": _facts_from_intersects,
+    "spatial.nearby": _facts_from_nearby,
+    "spatial.query_layer": _facts_from_query_layer,
+    "spatial.network_trace": _facts_from_network_trace,
+    "spatial.aggregate": _facts_from_aggregate,
+    "spatial.buffer": _facts_from_buffer,
+    "spatial.route_cost": _facts_from_route_cost,
+    "spatial.dissolve": _facts_from_dissolve,
+    "spatial.centroid": _facts_from_centroid,
+    "spatial.count_within": _facts_from_count_within,
+    "spatial.spatial_join": _facts_from_spatial_join,
+    "spatial.clip": _facts_from_clip,
+    "spatial.difference": _facts_from_difference,
+    "spatial.grid_stats": _facts_from_grid_stats,
+    "spatial.cluster_dbscan": _facts_from_cluster_dbscan,
+    "spatial.convex_hull": _facts_from_convex_hull,
+    "spatial.voronoi": _facts_from_voronoi,
+    "spatial.measure": _facts_from_measure,
+    "spatial.overlay": _facts_from_overlay,
+    "spatial.nearest_neighbor": _facts_from_nearest_neighbor,
+    "spatial.within_distance": _facts_from_within_distance,
+    "spatial.topology_check": _facts_from_topology_check,
+}
+
+
 def extract_structured_facts(step_outputs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     facts = []
 
     for step in step_outputs:
-        if step.get("type") != "tool":
+        if step.get("type") != "tool" or not step.get("ok"):
             continue
-        if not step.get("ok"):
-            continue
-
-        tool_name = step.get("name", "")
-        if tool_name == "spatial.intersects":
-            facts.append(_extract_intersects_facts(step))
-        elif tool_name == "spatial.query_layer":
-            facts.append(_extract_query_layer_facts(step))
-        elif tool_name == "spatial.nearby":
-            facts.append(_extract_nearby_facts(step))
-        elif tool_name == "spatial.context_pack":
-            facts.append(_extract_context_pack_facts(step))
-        elif tool_name == "spatial.network_trace":
-            facts.append(_extract_network_trace_facts(step))
-        elif tool_name == "spatial.aggregate":
-            facts.append(_extract_aggregate_facts(step))
-        elif tool_name == "spatial.buffer":
-            facts.append(_extract_buffer_facts(step))
-        elif tool_name == "spatial.route_cost":
-            facts.append(_extract_route_cost_facts(step))
-        elif tool_name == "spatial.dissolve":
-            facts.append(_extract_dissolve_facts(step))
-        elif tool_name == "spatial.centroid":
-            facts.append(_extract_centroid_facts(step))
-        elif tool_name == "spatial.count_within":
-            facts.append(_extract_count_within_facts(step))
-        elif tool_name == "spatial.spatial_join":
-            facts.append(_extract_spatial_join_facts(step))
-        elif tool_name == "spatial.clip":
-            facts.append(_extract_clip_facts(step))
-        elif tool_name == "spatial.difference":
-            facts.append(_extract_difference_facts(step))
-        elif tool_name == "spatial.grid_stats":
-            facts.append(_extract_grid_stats_facts(step))
-        elif tool_name == "spatial.cluster_dbscan":
-            facts.append(_extract_cluster_dbscan_facts(step))
-        elif tool_name == "spatial.convex_hull":
-            facts.append(_extract_convex_hull_facts(step))
-        elif tool_name == "spatial.voronoi":
-            facts.append(_extract_voronoi_facts(step))
-        elif tool_name == "spatial.measure":
-            facts.append(_extract_measure_facts(step))
-        elif tool_name == "spatial.overlay":
-            facts.append(_extract_overlay_facts(step))
-        elif tool_name == "spatial.nearest_neighbor":
-            facts.append(_extract_nearest_neighbor_facts(step))
-        elif tool_name == "spatial.within_distance":
-            facts.append(_extract_within_distance_facts(step))
-        elif tool_name == "spatial.topology_check":
-            facts.append(_extract_topology_check_facts(step))
+        extractor = _STRUCTURED_FACTS.get(step.get("name", ""))
+        if extractor:
+            facts.append(extractor(step))
 
     return facts
 
@@ -1163,62 +1200,13 @@ def build_tool_facts(step_outputs: List[Dict[str, Any]]) -> List[str]:
             continue
 
         tool_name = step.get("name", "")
-        ok = step.get("ok", False)
-        data = step.get("data", {}) or {}
-        error = step.get("error", "")
-
-        if not ok:
-            facts.append(f"Tool '{tool_name}' failed with error: {error}")
+        if not step.get("ok", False):
+            facts.append(f"Tool '{tool_name}' failed with error: {step.get('error', '')}")
             continue
 
-        if tool_name == "spatial.summary":
-            facts.extend(_facts_from_spatial_summary(data))
-        elif tool_name == "spatial.context_pack":
-            facts.extend(_facts_from_context_pack(data))
-        elif tool_name == "spatial.intersects":
-            facts.extend(_facts_from_intersects(data))
-        elif tool_name == "spatial.nearby":
-            facts.extend(_facts_from_nearby(data))
-        elif tool_name == "spatial.query_layer":
-            facts.extend(_facts_from_query_layer(data))
-        elif tool_name == "spatial.network_trace":
-            facts.extend(_facts_from_network_trace(data))
-        elif tool_name == "spatial.aggregate":
-            facts.extend(_facts_from_aggregate(data))
-        elif tool_name == "spatial.buffer":
-            facts.extend(_facts_from_buffer(data))
-        elif tool_name == "spatial.route_cost":
-            facts.extend(_facts_from_route_cost(data))
-        elif tool_name == "spatial.dissolve":
-            facts.extend(_facts_from_dissolve(data))
-        elif tool_name == "spatial.centroid":
-            facts.extend(_facts_from_centroid(data))
-        elif tool_name == "spatial.count_within":
-            facts.extend(_facts_from_count_within(data))
-        elif tool_name == "spatial.spatial_join":
-            facts.extend(_facts_from_spatial_join(data))
-        elif tool_name == "spatial.clip":
-            facts.extend(_facts_from_clip(data))
-        elif tool_name == "spatial.difference":
-            facts.extend(_facts_from_difference(data))
-        elif tool_name == "spatial.grid_stats":
-            facts.extend(_facts_from_grid_stats(data))
-        elif tool_name == "spatial.cluster_dbscan":
-            facts.extend(_facts_from_cluster_dbscan(data))
-        elif tool_name == "spatial.convex_hull":
-            facts.extend(_facts_from_convex_hull(data))
-        elif tool_name == "spatial.voronoi":
-            facts.extend(_facts_from_voronoi(data))
-        elif tool_name == "spatial.measure":
-            facts.extend(_facts_from_measure(data))
-        elif tool_name == "spatial.overlay":
-            facts.extend(_facts_from_overlay(data))
-        elif tool_name == "spatial.nearest_neighbor":
-            facts.extend(_facts_from_nearest_neighbor(data))
-        elif tool_name == "spatial.within_distance":
-            facts.extend(_facts_from_within_distance(data))
-        elif tool_name == "spatial.topology_check":
-            facts.extend(_facts_from_topology_check(data))
+        builder = _TEXT_FACTS.get(tool_name)
+        if builder:
+            facts.extend(builder(step.get("data", {}) or {}))
         else:
             facts.append(f"Tool '{tool_name}' ran successfully.")
 
@@ -1262,29 +1250,6 @@ def build_verification_summary(step_outputs: List[Dict[str, Any]]) -> Dict[str, 
         if isinstance(value, list)
     }
     return summary
-
-
-_LARGE_DATA_KEYS = {"items", "features", "results", "segments", "layers", "highlights", "pairs"}
-_STEP_SAMPLE_SIZE = 5  # items máximos por array en step_outputs enviados al LLM
-
-
-def _truncate_step_output(step: Dict[str, Any]) -> Dict[str, Any]:
-    """Elimina arrays masivos del output de una tool, conservando metadatos y muestra pequeña."""
-    import copy
-    step = copy.deepcopy(step)
-    data = step.get("data")
-    if not isinstance(data, dict):
-        return step
-
-    for key in list(data.keys()):
-        if key in _LARGE_DATA_KEYS and isinstance(data[key], list):
-            original_len = len(data[key])
-            data[key] = data[key][:_STEP_SAMPLE_SIZE]
-            if original_len > _STEP_SAMPLE_SIZE:
-                data[f"{key}_total"] = original_len
-                data[f"{key}_truncated"] = True
-    step["data"] = data
-    return step
 
 
 def build_synthesizer_user_prompt(
