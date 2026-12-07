@@ -1,0 +1,6 @@
+{% extends "agents_mcp/base.html" %}
+{% block content %}
+<h1>The connection cannot continue</h1>
+<div class="error">{{ error }}</div>
+<p class="muted">Start the connection again from your MCP client. If it keeps failing, remove the connector there and add it again.</p>
+{% endblock %}

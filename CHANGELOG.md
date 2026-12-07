@@ -6,6 +6,16 @@ Notable changes to GeoAgents. Format based on [Keep a Changelog](https://keepach
 
 ### Added
 
+* **MCP server** (`agents_mcp`, `POST /mcp`): Claude, ChatGPT, Claude Code and other MCP clients can use
+  the GIS agents of a user. Tools: `list_agents`, `describe_agent`, `ask_agent`, `list_gis_tools`,
+  `run_gis_tool`, `get_run`, `get_run_geojson`. It is authorised with OAuth 2.1: discovery documents
+  (RFC 9728, RFC 8414), dynamic client registration (RFC 7591), sign-in and consent page, PKCE S256,
+  rotating refresh tokens with reuse detection and tokens bound to the resource. The API token of a
+  user is accepted too. See `docs/mcp.md`.
+* `python manage.py mcp_tunnel` publishes the MCP server of an installation that is not reachable from
+  the internet through a Cloudflare tunnel (quick, or named with `--token` / `--config`). Through a
+  quick-tunnel host only the MCP endpoint is served. New settings `AGENTS_MCP_ENABLED`,
+  `AGENTS_PUBLIC_BASE_URL`, `AGENTS_MCP_TUNNEL`, `DJANGO_BEHIND_PROXY`.
 * Stored secrets are encrypted: the LLM key saved from the viewer and the passwords of the agents' GIS
   connections are kept as Fernet tokens (`agents_core.secrets`), with a key derived from
   `AGENTS_SECRETS_KEY` or `DJANGO_SECRET_KEY`. Migration `0018` encrypts what was already stored.

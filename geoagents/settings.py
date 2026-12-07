@@ -51,6 +51,28 @@ if DEBUG and not ALLOWED_HOSTS:
 
 CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
+# ── Servidor MCP ──────────────────────────────────────────────────────────
+AGENTS_MCP_ENABLED = _env_bool("AGENTS_MCP_ENABLED", True)
+# URL pública del servidor (https://geoagents.example.com). Vacía = la de la
+# petición, que es lo correcto detrás de un proxy bien configurado o del túnel.
+AGENTS_PUBLIC_BASE_URL = os.getenv("AGENTS_PUBLIC_BASE_URL", "").strip().rstrip("/")
+# Túnel rápido de Cloudflare para un servidor sin salida a internet
+# (python manage.py mcp_tunnel): admite sus hosts y, por ellos, sirve solo MCP.
+AGENTS_MCP_TUNNEL = _env_bool("AGENTS_MCP_TUNNEL", False)
+AGENTS_MCP_TUNNEL_EXPOSE_ALL = _env_bool("AGENTS_MCP_TUNNEL_EXPOSE_ALL", False)
+AGENTS_MCP_ACCESS_TOKEN_TTL_S = int(os.getenv("AGENTS_MCP_ACCESS_TOKEN_TTL_S", "3600"))
+AGENTS_MCP_REFRESH_TOKEN_TTL_S = int(os.getenv("AGENTS_MCP_REFRESH_TOKEN_TTL_S", str(30 * 24 * 3600)))
+AGENTS_MCP_MAX_RESULT_CHARS = int(os.getenv("AGENTS_MCP_MAX_RESULT_CHARS", "60000"))
+
+if AGENTS_MCP_TUNNEL:
+    ALLOWED_HOSTS = [*ALLOWED_HOSTS, ".trycloudflare.com"]
+    CSRF_TRUSTED_ORIGINS = [*CSRF_TRUSTED_ORIGINS, "https://*.trycloudflare.com"]
+
+# Detrás de un proxy que termina TLS (nginx, Caddy, el túnel): la petición es
+# https si lo dice X-Forwarded-Proto. Solo con un proxy que fije esa cabecera.
+if _env_bool("DJANGO_BEHIND_PROXY", False) or AGENTS_MCP_TUNNEL:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -73,10 +95,12 @@ INSTALLED_APPS = [
     'agents_tools.apps.AgentsToolsConfig',
     'agents_gis.apps.AgentsGisConfig',
     'agents_llm',
+    'agents_mcp',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'agents_mcp.middleware.TunnelScopeMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',

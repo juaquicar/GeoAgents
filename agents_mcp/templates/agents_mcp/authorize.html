@@ -1,0 +1,42 @@
+{% extends "agents_mcp/base.html" %}
+{% block content %}
+{% if step == "login" %}
+  <h1>Sign in to connect</h1>
+  <p><strong>{{ client_name }}</strong> wants to connect to GeoAgents. Sign in with your GeoAgents account.</p>
+  <form method="post">
+    {% csrf_token %}
+    {% for name, value in params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="action" value="login">
+    <label for="username">Username</label>
+    <input id="username" type="text" name="username" autocomplete="username" autofocus required>
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" required>
+    {% if login_error %}<div class="error">{{ login_error }}</div>{% endif %}
+    <div class="row"><button class="primary" type="submit">Sign in</button></div>
+  </form>
+{% else %}
+  <h1>Allow access?</h1>
+  <p><strong>{{ client_name }}</strong> is asking to use GeoAgents as <strong>{{ username }}</strong>. It will be able to:</p>
+  <ul>
+    <li>see the agents you have access to and their GIS layers</li>
+    <li>ask them questions and run their spatial tools (read-only)</li>
+    <li>read the results of the runs it launches</li>
+  </ul>
+  <p class="muted">After you decide, you will be sent back to <strong>{{ redirect_hostname }}</strong>. Allow it only if you started this connection yourself.</p>
+  <form method="post">
+    {% csrf_token %}
+    {% for name, value in params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="action" value="decide">
+    <div class="row">
+      <button class="secondary" type="submit" name="decision" value="deny">Deny</button>
+      <button class="primary" type="submit" name="decision" value="allow">Allow</button>
+    </div>
+  </form>
+  <form method="post" style="margin-top:16px">
+    {% csrf_token %}
+    {% for name, value in params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="action" value="logout">
+    <span class="muted">Not {{ username }}? </span><button class="link" type="submit">Use another account</button>
+  </form>
+{% endif %}
+{% endblock %}

@@ -28,6 +28,7 @@ plan -> execute -> verify -> optional replan -> synthesize
 * **Observable**: plans, tool calls, timings, LLM token usage and verification results for every run, through a REST API.
 * **Several LLM providers**: OpenAI, Anthropic (Claude), OpenCode Go and any OpenAI-compatible endpoint.
 * **Answers in the user's language**: by default the agent answers in the language of the question; the viewer is available in English and Spanish.
+* **MCP server** with OAuth 2.1: Claude, ChatGPT or Claude Code can use your GIS agents, from a public server or through a Cloudflare tunnel.
 * **Background runs** with live step-by-step progress, in threads or through a database-backed queue with separate workers.
 
 It is aimed at GIS applications, telecom and utility network analysis, digital twins and other systems that need answers grounded in spatial data.
@@ -55,6 +56,7 @@ The demo layers (`demo_points`, `demo_lines`, `demo_polygons`) come from `script
 * [Use your own data](#use-your-own-data)
 * [Tools](#tools)
 * [API](#api)
+* [MCP server](#mcp-server)
 * [Map viewer](#map-viewer)
 * [Configuration](#configuration)
 * [Security](#security)
@@ -216,6 +218,22 @@ GET  /api/gis/tiles/{agent}/{layer}/{z}/{x}/{y}.mvt
 
 Full reference: [`docs/api.md`](docs/api.md).
 
+## MCP server
+
+GeoAgents speaks the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp`. An assistant connected to it can list your agents and their layers, ask them questions (`ask_agent`) or call their spatial tools directly (`run_gis_tool`), with your permissions and nothing else.
+
+```bash
+claude mcp add --transport http geoagents https://<your server>/mcp
+```
+
+The client is authorised with OAuth 2.1 (PKCE, dynamic client registration): it opens the GeoAgents sign-in page and a consent screen. If the server is not reachable from the internet, one command publishes only the MCP endpoint through a Cloudflare tunnel:
+
+```bash
+python manage.py mcp_tunnel --serve
+```
+
+Tools, clients, tunnel options and security rules: [`docs/mcp.md`](docs/mcp.md).
+
 ## Map viewer
 
 The bundled frontend (`/`) is a chat next to a MapLibre GL map:
@@ -252,6 +270,7 @@ Settings are read from `.env`. [`.env.example`](.env.example) has the full list;
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | GeoAgents own database |
 | `AGENTS_LLM_SETTINGS_FROM_DB` | Let the LLM settings saved from the viewer override the environment (default `true`) |
 | `AGENTS_SECRETS_KEY` | Key that encrypts the secrets stored in the database (LLM key, GIS passwords). Empty = derived from `DJANGO_SECRET_KEY` |
+| `AGENTS_MCP_ENABLED`, `AGENTS_PUBLIC_BASE_URL`, `AGENTS_MCP_TUNNEL`, `DJANGO_BEHIND_PROXY` | MCP server and how it is published; see [`docs/mcp.md`](docs/mcp.md) |
 | `AGENTS_LLM_STRUCTURED_OUTPUTS` | Send a JSON schema to the LLM (default `true`; models without support fall back to plain JSON mode) |
 | `AGENTS_GIS_STATEMENT_TIMEOUT_MS` | Per-statement limit for GIS queries (default 30 s) |
 | `AGENTS_RUN_EXECUTOR` | Who executes background runs: `thread` (default) or `worker` (database queue + `python manage.py run_worker`) |
@@ -324,6 +343,7 @@ python manage.py eval_planner --min-pass-rate 0.9   # calls the configured LLM
 | Document | Content |
 | --- | --- |
 | [`docs/architecture.md`](docs/architecture.md) | Components and the run lifecycle |
+| [`docs/mcp.md`](docs/mcp.md) | MCP server: tools, clients, OAuth 2.1 and the Cloudflare tunnel |
 | [`docs/diagrams.md`](docs/diagrams.md) | Mermaid diagrams of the framework |
 | [`docs/agents.md`](docs/agents.md) | Agents, profiles and tool allowlists |
 | [`docs/tools.md`](docs/tools.md) | Reference of every tool |
