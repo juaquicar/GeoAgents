@@ -13,7 +13,7 @@ authors:
     affiliation: Stratos Global Solutions
 repository-code: "https://github.com/juaquicar/GeoAgents"
 url: "https://github.com/juaquicar/GeoAgents"
-license: MIT
+license: AGPL-3.0-or-later
 keywords:
   - GIS
   - geospatial analysis

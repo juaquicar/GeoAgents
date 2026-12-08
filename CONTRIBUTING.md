@@ -2,7 +2,7 @@
 
 Thanks for your interest. Bug reports, new tools, documentation fixes and test cases are all welcome.
 
-By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [MIT License](LICENSE).
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [AGPL-3.0-or-later License](LICENSE).
 
 ## Development setup
 
