@@ -2,7 +2,7 @@
 
 Thanks for your interest. Bug reports, new tools, documentation fixes and test cases are all welcome.
 
-By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are released under the project's [AGPL-3.0-or-later License](LICENSE).
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Contributions are accepted under the terms in [Licensing of contributions](#licensing-of-contributions).
 
 ## Development setup
 
@@ -54,6 +54,29 @@ The viewer lives in `frontend/` (Vite). `npm run dev` serves it with hot reload 
 * update `docs/` and `CHANGELOG.md` when behavior changes
 * keep tool behavior deterministic and contracts explicit
 * never commit credentials, tokens or real customer data, not even in examples or tests
+
+## Licensing of contributions
+
+Juan Manuel Quijada holds the copyright on GeoAgents and publishes it under the
+[GNU Affero General Public License v3.0 or later](LICENSE). So that he can
+keep choosing how it is licensed, contributions are accepted only on these
+terms. By sending a contribution (a pull request, patch, code, tests,
+documentation or data) you confirm that:
+
+1. You wrote it yourself, or you otherwise have the right to submit it under
+   these terms, and it does not include code you are not allowed to share.
+2. You release it to everyone under AGPL-3.0-or-later, like the rest of
+   GeoAgents.
+3. You also grant Juan Manuel Quijada a perpetual, worldwide, non-exclusive,
+   royalty-free and irrevocable licence to use, copy, modify, sublicense and
+   distribute your contribution under any other licence, open source or
+   commercial, including MIT. This lets him change the project's licence or
+   offer it under other terms in the future without asking every contributor
+   again.
+4. You keep the copyright on your contribution and may use it in any way you
+   like.
+
+If you do not agree with these terms, please do not send the contribution.
 
 ## Documentation language
 
