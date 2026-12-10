@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![Django](https://img.shields.io/badge/django-6.0-green.svg)](https://www.djangoproject.com/)
 [![PostGIS](https://img.shields.io/badge/postgis-required-orange.svg)](https://postgis.net/)
-[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 **GeoAgents** is an open-source framework for building **AI agents that do real geospatial analysis (GIS)** on top of PostGIS.
 
@@ -377,6 +377,6 @@ Contributions are welcome: bug reports, new tools, tests and documentation. [`CO
 
 ## License
 
-Released under the [GNU Affero General Public License v3.0 or later](LICENSE) (AGPL-3.0-or-later). You may use, change and share it; if you distribute it, or let people use a changed version over a network, you must offer them its source code under the same licence.
+Released under the [Apache License, Version 2.0](LICENSE) (Apache-2.0). You may use, change and share it, including in commercial and closed-source products, as long as you keep the copyright and licence notices (see [`NOTICE`](NOTICE)) and state the changes you make.
 
 GeoAgents is created and maintained by **Juan Manuel Quijada** (Stratos Global Solutions). If you use it in research, [`CITATION.cff`](CITATION.cff) has the citation data.
