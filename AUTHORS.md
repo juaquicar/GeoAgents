@@ -2,7 +2,7 @@
 
 ## Creator and maintainer
 
-Juan Manuel Quijada — Stratos Global Solutions
+Juan Manuel Quijada
 
 ## Contributors
 

@@ -58,14 +58,15 @@ The viewer lives in `frontend/` (Vite). `npm run dev` serves it with hot reload 
 ## Licensing of contributions
 
 Juan Manuel Quijada holds the copyright on GeoAgents and publishes it under the
-[Apache License, Version 2.0](LICENSE). So that he can
-keep choosing how it is licensed, contributions are accepted only on these
-terms. By sending a contribution (a pull request, patch, code, tests,
+[GNU Affero General Public License v3.0 or later](LICENSE). It is dual-licensed:
+AGPL for everyone, and a commercial licence for those who cannot work under
+the AGPL. So that he can keep offering both, contributions are accepted only
+on these terms. By sending a contribution (a pull request, patch, code, tests,
 documentation or data) you confirm that:
 
 1. You wrote it yourself, or you otherwise have the right to submit it under
    these terms, and it does not include code you are not allowed to share.
-2. You release it to everyone under Apache-2.0, like the rest of
+2. You release it to everyone under AGPL-3.0-or-later, like the rest of
    GeoAgents.
 3. You also grant Juan Manuel Quijada a perpetual, worldwide, non-exclusive,
    royalty-free and irrevocable licence to use, copy, modify, sublicense and

@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/)
 [![Django](https://img.shields.io/badge/django-6.0-green.svg)](https://www.djangoproject.com/)
 [![PostGIS](https://img.shields.io/badge/postgis-required-orange.svg)](https://postgis.net/)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 **GeoAgents** is an open-source framework for building **AI agents that do real geospatial analysis (GIS)** on top of PostGIS.
 
@@ -377,6 +377,20 @@ Contributions are welcome: bug reports, new tools, tests and documentation. [`CO
 
 ## License
 
-Released under the [Apache License, Version 2.0](LICENSE) (Apache-2.0). You may use, change and share it, including in commercial and closed-source products, as long as you keep the copyright and licence notices (see [`NOTICE`](NOTICE)) and state the changes you make.
+GeoAgents is **dual-licensed**:
 
-GeoAgents is created and maintained by **Juan Manuel Quijada** (Stratos Global Solutions). If you use it in research, [`CITATION.cff`](CITATION.cff) has the citation data.
+* **Open source: [GNU AGPL-3.0-or-later](LICENSE), free of charge.** You may use,
+  study, change and share it for any purpose, including commercial work. If you
+  distribute it, or let people use a modified version over a network, you must
+  offer them the complete source of your version under the same licence.
+* **Commercial licence, on request.** If you want to build GeoAgents into a
+  proprietary product or a closed online service without publishing your
+  source, you can buy a commercial licence from the copyright holder, Juan
+  Manuel Quijada. Contact him through [GitHub](https://github.com/juaquicar).
+
+The AGPL is a deliberate choice: GeoAgents is mostly used as a network service,
+and under a permissive licence anyone could turn it into a closed SaaS without
+giving anything back. The AGPL keeps every improvement open; the commercial
+licence covers those who cannot work under it.
+
+GeoAgents is created and maintained by **Juan Manuel Quijada**. If you use it in research, [`CITATION.cff`](CITATION.cff) has the citation data.

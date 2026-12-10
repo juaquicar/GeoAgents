@@ -4,8 +4,8 @@ version = "0.1.0"
 description = "Open-source framework for building AI agents that plan, execute and verify geospatial (GIS) analysis on PostGIS."
 readme = "README.md"
 requires-python = ">=3.12"
-license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE"]
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 authors = [
   { name = "Juan Manuel Quijada", email = "quijada.jm@gmail.com" },
 ]
